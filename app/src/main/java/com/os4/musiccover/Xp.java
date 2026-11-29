@@ -107,6 +107,10 @@ final class Xp {
     }
 
     private static void write(int priority, String msg) {
+        // 详细日志关着时，`[MCProbe]` / `[MCWall]` 这两类诊断不再写 logcat（2026-11-29）：
+        // 它们本来是排障用的，正常使用时能把缓冲区刷满；需要时在 App 里打开「详细日志」即可看到。
+        // 仍然进内存尾巴（`op tail` 能读回），所以事后排查不受影响。
+        if (!verbose() && (msg.startsWith("[MCProbe]") || msg.startsWith("[MCWall]"))) return;
         remember(msg);
         XposedInterface api = sApi;
         if (api != null) {

@@ -11903,22 +11903,6 @@ public class Main extends XposedModule {
         return ids;
     }
 
-    // ───────── 只读探针：AOD 时钟玻璃的每帧开销（默认关闭）─────────
-    //
-    // 打开：`setprop debug.hyperextreme.mc_glassprobe 1`（2s 生效），关掉：清空该属性。
-    // 只计数 + 每秒打一行日志，不改任何行为。用来回答两个问题：
-    //   1) AOD 里 `holdAodColour()` 是不是每帧都在跑；
-    //   2) 其中真正写入（`wrote`）的有几次 —— 如果 call 远大于 wrote，就是纯空转。
-    private static final java.util.concurrent.atomic.AtomicLong sProbeHold =
-            new java.util.concurrent.atomic.AtomicLong();
-    private static final java.util.concurrent.atomic.AtomicLong sProbeWrote =
-            new java.util.concurrent.atomic.AtomicLong();
-    private static final java.util.concurrent.atomic.AtomicLong sProbePush =
-            new java.util.concurrent.atomic.AtomicLong();
-    private static volatile int sProbeOn;
-    private static volatile long sProbeReadAt;
-    private static volatile long sProbeLogAt;
-    private static volatile boolean sProbeStackShown;
 
     /**
      * AOD 时钟玻璃的断言间隔（2026-11-29 真机定位）。
@@ -11930,47 +11914,6 @@ public class Main extends XposedModule {
      */
     private static final long AOD_HOLD_MS = 1000L;
     private static volatile long sAodHoldAt;
-
-    private static boolean glassProbeOn() {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (sProbeOn != 0 && now - sProbeReadAt < 2000L) return sProbeOn == 1;
-        sProbeReadAt = now;
-        int v = 0;
-        try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            Object raw = sp.getMethod("get", String.class, String.class)
-                    .invoke(null, "debug.hyperextreme.mc_glassprobe", "");
-            if (raw instanceof String && !((String) raw).trim().isEmpty()) v = 1;
-        } catch (Throwable ignored) {
-        }
-        sProbeOn = (v == 1) ? 1 : 2;
-        return v == 1;
-    }
-
-    private static void glassProbeTick() {
-        if (!glassProbeOn()) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        if (sProbeLogAt == 0L) { sProbeLogAt = now; return; }
-        long win = now - sProbeLogAt;
-        if (win < 1000L) return;
-        sProbeLogAt = now;
-        long hold = sProbeHold.getAndSet(0), wrote = sProbeWrote.getAndSet(0), push = sProbePush.getAndSet(0);
-        double k = 1000.0 / win;
-        Xp.log("MCGLASS probe: hold=" + Math.round(hold * k) + "/s wrote=" + Math.round(wrote * k)
-                + "/s push=" + Math.round(push * k) + "/s cover=" + sCoverMode
-                + " screenOnCached=" + sScreenOn + " screenOnReal=" + screenOn()
-                + " aodHeld=" + ClockCollapse.aodHeld() + " phase=" + ClockCollapse.describe());
-        if (!sProbeStackShown) {
-            sProbeStackShown = true;
-            StringBuilder sb = new StringBuilder("MCGLASS caller:");
-            StackTraceElement[] st = new Throwable().getStackTrace();
-            for (int i = 0; i < st.length && i < 8; i++) {
-                if (st[i].getClassName().startsWith("com.os4.musiccover.Main")) continue;
-                sb.append(" <- ").append(st[i].getClassName()).append(".").append(st[i].getMethodName());
-            }
-            Xp.log(sb.toString());
-        }
-    }
 
     /**
      * Holds the always-on clock's glyphs at the colour they are ours to hold.
@@ -11996,7 +11939,6 @@ public class Main extends XposedModule {
         long holdNow = android.os.SystemClock.uptimeMillis();
         if (holdNow - sAodHoldAt < AOD_HOLD_MS) return false;
         sAodHoldAt = holdNow;
-        sProbeHold.incrementAndGet();
         // A doze that kept the cover's clock is showing the LOCK SCREEN's clock, so it holds the
         // colour and the fill the lock screen had. Read at the moment of sleep, before the doze had
         // inked anything with its own palette. The capture is only ever taken for a held doze, so
@@ -12057,15 +11999,12 @@ public class Main extends XposedModule {
                 }
             }
         }
-        if (wrote) sProbeWrote.incrementAndGet();
         if (wrote) pushGlassFill(cover ? sAodCoverGlass[3] : 1f);
-        glassProbeTick();
         return wrote;
     }
 
     /** One `updateGlassValue` on both clock trees, screen on or off. */
     private static void pushGlassFill(float v) {
-        sProbePush.incrementAndGet();
         for (View root : clockRoots()) {
             try {
                 if (!(root instanceof ViewGroup)) continue;
