@@ -11917,7 +11917,12 @@ public class Main extends XposedModule {
      * @return true when a glyph was rewritten and so needs the redraw
      */
     static boolean holdAodColour() {
-        if (!sCoverMode || sScreenOn || !aodColourOurs()) return false;
+        // The screen state is asked of the system (TTL cached) rather than trusting the
+        // cached broadcast flag: on this build that flag can stay false after a wake, and
+        // then this ran on the LOCK SCREEN as if it were a doze - rewriting the glyph
+        // colours and invalidating every frame (profiled 2026-11-29: ~120 fps and a
+        // large share of the SystemUI main thread while the cover was up).
+        if (!sCoverMode || screenOn() || !aodColourOurs()) return false;
         // A doze that kept the cover's clock is showing the LOCK SCREEN's clock, so it holds the
         // colour and the fill the lock screen had. Read at the moment of sleep, before the doze had
         // inked anything with its own palette. The capture is only ever taken for a held doze, so
