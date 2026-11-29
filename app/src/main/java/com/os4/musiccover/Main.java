@@ -11920,6 +11920,17 @@ public class Main extends XposedModule {
     private static volatile long sProbeLogAt;
     private static volatile boolean sProbeStackShown;
 
+    /**
+     * AOD 时钟玻璃的断言间隔（2026-11-29 真机定位）。
+     *
+     * 探针实测：AOD 里 [holdAodColour] 原来被调 120 次/秒、**每次都在写**，写完 `invalidate()`，
+     * 而写进去的值在下一次绘制时又被复位 ⇒ 下一帧照样判"要写" ⇒ 120fps 自我维持的空转环
+     * （主线程 15.5%、面板熄灭时纯烧电）。AOD 时钟一分钟才变一次，1s 断言一次足够，
+     * 而且把我们自己触发的重绘压到 ≤1 次/秒，环就断了。
+     */
+    private static final long AOD_HOLD_MS = 1000L;
+    private static volatile long sAodHoldAt;
+
     private static boolean glassProbeOn() {
         long now = android.os.SystemClock.uptimeMillis();
         if (sProbeOn != 0 && now - sProbeReadAt < 2000L) return sProbeOn == 1;
@@ -11981,6 +11992,10 @@ public class Main extends XposedModule {
         // colours and invalidating every frame (profiled 2026-11-29: ~120 fps and a
         // large share of the SystemUI main thread while the cover was up).
         if (!sCoverMode || screenOn() || !aodColourOurs()) return false;
+        // **1s 节流**（见 [AOD_HOLD_MS]）：这既是我们自己的重绘上限，也是断环的那一刀。
+        long holdNow = android.os.SystemClock.uptimeMillis();
+        if (holdNow - sAodHoldAt < AOD_HOLD_MS) return false;
+        sAodHoldAt = holdNow;
         sProbeHold.incrementAndGet();
         // A doze that kept the cover's clock is showing the LOCK SCREEN's clock, so it holds the
         // colour and the fill the lock screen had. Read at the moment of sleep, before the doze had
