@@ -11887,6 +11887,22 @@ public class Main extends XposedModule {
         return ClockCollapse.aodHeld() || !ClockCollapse.aodFullScreen();
     }
 
+    /** The three clock glyph ids, resolved once per SystemUI start - see [holdAodColour]. */
+    private static volatile int[] sClockGlyphIds;
+
+    private static int[] clockGlyphIds(View root) {
+        int[] ids = sClockGlyphIds;
+        if (ids != null) return ids;
+        android.content.res.Resources r = root.getContext().getResources();
+        ids = new int[]{
+                r.getIdentifier("hour_view", "id", "com.android.systemui"),
+                r.getIdentifier("minute_view", "id", "com.android.systemui"),
+                r.getIdentifier("colon_view", "id", "com.android.systemui"),
+        };
+        sClockGlyphIds = ids;
+        return ids;
+    }
+
     /**
      * Holds the always-on clock's glyphs at the colour they are ours to hold.
      *
@@ -11909,10 +11925,11 @@ public class Main extends XposedModule {
         boolean cover = ClockCollapse.aodHeld() && sAodCoverGlassSet;
         boolean wrote = false;
         for (View root : clockRoots()) {
-            for (String id : new String[]{"hour_view", "minute_view", "colon_view"}) {
+            // The three ids are fixed for the build: resolving them by name scans the
+            // resource table every call (profiled 2026-11-29: this loop alone was ~20% of
+            // the SystemUI main thread while the lock screen held lyrics).
+            for (int rid : clockGlyphIds(root)) {
                 try {
-                    int rid = root.getContext().getResources()
-                            .getIdentifier(id, "id", "com.android.systemui");
                     View t = rid == 0 ? null : root.findViewById(rid);
                     if (t == null || t.getVisibility() != View.VISIBLE) continue;
                     float[] g = (float[]) Xp.getObjectField(t, "glassData");
