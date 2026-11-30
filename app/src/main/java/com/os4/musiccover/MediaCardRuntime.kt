@@ -216,7 +216,6 @@ object MediaCardRuntime {
                 result
             } }.onFailure { Xp.w("Media card: header hook $method failed: $it") }
         }
-        InvalidateProbe.install()
         Xp.log("Media card customization hooks installed")
     }
 
