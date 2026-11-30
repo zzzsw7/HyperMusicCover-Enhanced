@@ -307,7 +307,7 @@ object MediaCardRuntime {
 
     @JvmStatic fun describe(): String = states.values.flatten().joinToString("\n") {
         "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()} scroll=[${it.scrollReport()}]"
-    }
+    } + "\nsleeping=$sleeping screenOn=${Main.screenOnCached()} overrides=$hasOverrides states=${states.size}"
 
     private fun configureLayout(owner: Any) {
         val layout = field(owner, "normalLayout") ?: return
@@ -683,7 +683,11 @@ object MediaCardRuntime {
             // well as in the capsule and the text stays where the card centres it.
             val enabled = on(scope, "scrollText")
             val awake = !sleeping && Main.screenOnCached()
-            scrollingText.forEach { it.update(enabled, awake && visible(it.view) && it.view.alpha > .01f) }
+            scrollingText.forEach { label ->
+                val shown = visible(label.view) && label.view.alpha > .01f
+                label.note(enabled, awake, shown)
+                label.update(enabled, awake && shown)
+            }
         }
 
         fun motion() {

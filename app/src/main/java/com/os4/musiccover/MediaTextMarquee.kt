@@ -3,6 +3,7 @@ package com.os4.musiccover
 import android.graphics.Rect
 import android.os.SystemClock
 import android.text.TextUtils
+import android.view.View
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -61,6 +62,10 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
     private var lastText: String? = null
     private var bandReadAt = 0L
     private var bandRead: Float? = null
+    /** What the last pass was told, for `op mediastate`. */
+    private var lastEnabled = false
+    private var lastAwake = false
+    private var lastShown = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -127,7 +132,28 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
             " pad=${view.paddingLeft},${view.paddingRight} gravity=${view.gravity}" +
             " shown=${view.isShown} alpha=${view.alpha} ell=${view.ellipsize} sel=${view.isSelected}" +
             " box=${box()} line=${lineWidth().toInt()} band=${band.width()}" +
-            " scroll=$scrolling x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}"
+            " scroll=$scrolling x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}" +
+            " enabled=$lastEnabled awake=$lastAwake shownByUs=$lastShown why=${hiddenReason()}"
+    }
+
+    /** Why [MediaTextMarquee] thinks the label may not draw, for `op mediastate`. */
+    private fun hiddenReason(): String {
+        if (!view.isAttachedToWindow) return "detached"
+        if (!view.isShown) return "not-shown visibility=${view.visibility}"
+        if (view.windowVisibility != View.VISIBLE) return "window=${view.windowVisibility}"
+        var current: View? = view.parent as? View
+        while (current != null) {
+            if (current.alpha <= .01f) return "ancestor ${current.javaClass.simpleName} alpha=${current.alpha}"
+            current = current.parent as? View
+        }
+        return "visible"
+    }
+
+    /** Record what the last pass was told, so `op mediastate` can explain a quiet label. */
+    fun note(enabled: Boolean, awake: Boolean, shown: Boolean) {
+        lastEnabled = enabled
+        lastAwake = awake
+        lastShown = shown
     }
 
     private fun start() {
