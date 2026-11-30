@@ -57,8 +57,10 @@ jobs:
           git remote add upstream https://github.com/Lewewe/HyperMusicCover-Enhanced.git || true
           # 只跟"上游发布出来的那个 tag"，不跟 main：发出去的包 = 上游这一版发布代码 + 我们的补丁。
           # 冲突时这一步失败，后面不构建也不发版（不会丢我们的改动）。
-          git fetch upstream --tags
-          git merge --no-edit "$TAG"
+          # 不能 "git fetch --tags"：本仓库自己发布的 $TAG 同名 tag 会让 fetch 报 would clobber
+          # 而失败。把上游的 tag 取到单独命名空间再合并，互不影响。
+          git fetch upstream "refs/tags/$TAG:refs/upstream-tags/$TAG" --force
+          git merge --no-edit "refs/upstream-tags/$TAG"
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
