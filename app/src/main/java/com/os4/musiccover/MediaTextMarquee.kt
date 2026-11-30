@@ -8,7 +8,6 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.text.TextPaint
-import android.view.View
 import android.widget.TextView
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -43,15 +42,13 @@ import kotlin.math.roundToInt
  * One instance per text view: the card keeps more than one copy of its labels (the one a holder
  * reports and the one the header draws), and [of] makes both point at the same controller.
  */
-internal class MediaTextMarquee private constructor(val view: TextView, private val name: String) {
+internal class MediaTextMarquee private constructor(val view: TextView) {
     /** One controller per label, whichever copy of the card asked for it. */
     companion object {
         private val instances = WeakHashMap<TextView, MediaTextMarquee>()
 
-        fun of(view: TextView, name: String): MediaTextMarquee =
-            instances.getOrPut(view) { MediaTextMarquee(view, name) }
-
-        @JvmStatic fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
+        fun of(view: TextView): MediaTextMarquee =
+            instances.getOrPut(view) { MediaTextMarquee(view) }
 
         /**
          * The band's share of the label's box: 1 = the whole box, which is what the card itself
@@ -84,10 +81,6 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastText: String? = null
     private var bandReadAt = 0L
     private var bandRead: Float? = null
-    /** What the last pass was told, for `op scrolllabels`. */
-    private var lastEnabled = false
-    private var lastAwake = false
-    private var lastShown = false
 
     private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -136,36 +129,6 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         }
         arm(box, bandWidth, width)
         start()
-    }
-
-    fun describe(): String {
-        val at = IntArray(2).also { view.getLocationOnScreen(it) }
-        return "$name@${Integer.toHexString(System.identityHashCode(view))}" +
-            " w=${view.width} h=${view.height} at=${at[0]},${at[1]} pad=${view.paddingLeft},${view.paddingRight}" +
-            " shown=${view.isShown} alpha=${view.alpha} color=${Integer.toHexString(view.currentTextColor)}" +
-            " box=${view.width - view.paddingLeft - view.paddingRight} line=${lineWidth().toInt()}" +
-            " band=$band draw=$overlayAdded offset=${offset().toInt()} ms=$sweepMs" +
-            " enabled=$lastEnabled awake=$lastAwake shownByUs=$lastShown why=${hiddenReason()}"
-    }
-
-    /** Why the label may not draw, for `op scrolllabels`. */
-    private fun hiddenReason(): String {
-        if (!view.isAttachedToWindow) return "detached"
-        if (!view.isShown) return "not-shown visibility=${view.visibility}"
-        if (view.windowVisibility != View.VISIBLE) return "window=${view.windowVisibility}"
-        var current: View? = view.parent as? View
-        while (current != null) {
-            if (current.alpha <= .01f) return "ancestor ${current.javaClass.simpleName} alpha=${current.alpha}"
-            current = current.parent as? View
-        }
-        return "visible"
-    }
-
-    /** Record what the last pass was told, so `op scrolllabels` can explain a quiet label. */
-    fun note(enabled: Boolean, awake: Boolean, shown: Boolean) {
-        lastEnabled = enabled
-        lastAwake = awake
-        lastShown = shown
     }
 
     private fun start() {
@@ -234,9 +197,6 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     fun restore() {
         stop()
         lastText = null
-        lastEnabled = false
-        lastAwake = false
-        lastShown = false
     }
 
     /** How far along the line the sweep is, in pixels from its start. */

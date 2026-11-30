@@ -289,16 +289,14 @@ object MediaCardRuntime {
             if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
         }
         walk(root)
-        for ((index, label) in labels.withIndex()) {
+        for (label in labels) {
             if (headerLabels.put(label, true) != null) continue
-            val marquee = MediaTextMarquee.of(label, "header$index")
+            val marquee = MediaTextMarquee.of(label)
             label.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     val awake = !sleeping && Main.screenOnCached()
                     val enabled = on("notification", "scrollText")
-                    val shown = label.isShown && label.alpha > .01f
-                    marquee.note(enabled, awake, shown)
-                    marquee.update(enabled, awake && shown)
+                    marquee.update(enabled, awake && label.isShown && label.alpha > .01f)
                     return true
                 }
             })
@@ -357,9 +355,8 @@ object MediaCardRuntime {
     }
 
     @JvmStatic fun describe(): String = states.values.flatten().joinToString("\n") {
-        "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()} scroll=[${it.scrollReport()}]"
-    } + "\nsleeping=$sleeping screenOn=${Main.screenOnCached()} overrides=$hasOverrides states=${states.size}" +
-        "\nlabels=[${MediaTextMarquee.describeAll()}]"
+        "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()}"
+    }
 
     private fun configureLayout(owner: Any) {
         val layout = field(owner, "normalLayout") ?: return
@@ -406,7 +403,7 @@ object MediaCardRuntime {
         private val hidden = WeakHashMap<View, Int>()
         private val textColors = WeakHashMap<TextView, ColorStateList>()
         private val scrollingText = listOf("titleText", "artistText").mapNotNull {
-            (field(holder, it) as? TextView)?.let { view -> MediaTextMarquee.of(view, it) }
+            (field(holder, it) as? TextView)?.let { view -> MediaTextMarquee.of(view) }
         }
         private val imageColors = WeakHashMap<ImageView, ColorStateList?>()
         private var seekColors: Array<ColorStateList?>? = null
@@ -435,10 +432,6 @@ object MediaCardRuntime {
             fun bounds(v: View?) = if (v == null) "none" else "${v.javaClass.simpleName}:${v.width}x${v.height},layout=${v.layoutParams?.width}x${v.layoutParams?.height},clip=${v.clipBounds}"
             return "native[${bounds(background)}],custom[${bounds(overlay)}],progress[${bounds(field(holder, "seekBar") as? View)}]"
         }
-
-        /** The scrolling labels' geometry and band, for `op mediastate`. */
-        fun scrollReport(): String = if (scrollingText.isEmpty()) "no labels"
-            else scrollingText.joinToString("; ") { it.describe() }
 
         private fun syncBackgroundGeometry() {
             val bg = background ?: return
@@ -735,11 +728,7 @@ object MediaCardRuntime {
             // well as in the capsule and the text stays where the card centres it.
             val enabled = on(scope, "scrollText")
             val awake = !sleeping && Main.screenOnCached()
-            scrollingText.forEach { label ->
-                val shown = visible(label.view) && label.view.alpha > .01f
-                label.note(enabled, awake, shown)
-                label.update(enabled, awake && shown)
-            }
+            scrollingText.forEach { it.update(enabled, awake && visible(it.view) && it.view.alpha > .01f) }
         }
 
         fun motion() {

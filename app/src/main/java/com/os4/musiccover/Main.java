@@ -3315,10 +3315,6 @@ public class Main extends XposedModule {
                                 + "\n" + ExtensionSpectrum.describe());
                     } else if ("mediastate".equals(op)) {
                         setResultData(MediaCardRuntime.describe());
-                    } else if ("scrolllabels".equals(op)) {
-                        // Kept apart from `mediastate`: that one is long enough to be truncated, and
-                        // this is the only line wanted while tuning the band.
-                        setResultData(MediaTextMarquee.describeAll());
                     } else if ("minicfg".equals(op)) {
                         MiniPlayerRuntime.applyConfig(c, i.getStringExtra("json"));
                         saveState();
@@ -9090,7 +9086,8 @@ public class Main extends XposedModule {
      * from there every step writes a different alpha, scale and translationX, and those are what
      * carry the next frame.
      */
-    private static void kickCardFrame() {        final View card = sCardGuarded;
+    private static void kickCardFrame() {
+        final View card = sCardGuarded;
         if (card == null || sCardFramePosted) return;
         sCardFramePosted = true;
         card.postOnAnimation(new Runnable() {
