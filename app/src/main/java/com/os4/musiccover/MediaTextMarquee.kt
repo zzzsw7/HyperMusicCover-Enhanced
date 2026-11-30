@@ -14,7 +14,8 @@ import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
- * A song label whose line sweeps through a **symmetrically narrowed band** in the middle of it.
+ * A song label whose line sweeps inside its own box - or inside a narrower band in the middle of
+ * it, if `debug.musiccover.scroll_band` asks for one.
  *
  * ## Why it is drawn, not scrolled
  *
@@ -32,11 +33,12 @@ import kotlin.math.roundToInt
  * to the band and draws the whole line at the sweep's offset, while the view's own text is made
  * transparent for the duration.
  *
- * The band is symmetric (default 62% of the label's box, `debug.musiccover.scroll_band` on the
- * device), the line travels **left** through it - the direction the native marquee had - and its
- * start sits at the band's left edge, so nothing ever reaches the card's own edges. A line that
- * fits its box, and a paused card (screen off, always-on display), keep the card's own centred,
- * ellipsised presentation.
+ * The window is the label's whole box by default, so the range text is seen in matches the paused
+ * card (user, 2026-11-30: "the visible range with the screen on should be as wide as with the
+ * screen off"); the line travels **left** through it - the direction the native marquee had - and
+ * its start sits at the window's left edge, so nothing ever reaches the card's own edges. A line
+ * that fits its box, and a paused card (screen off, always-on display), keep the card's own
+ * centred, ellipsised presentation.
  *
  * One instance per text view: the card keeps more than one copy of its labels (the one a holder
  * reports and the one the header draws), and [of] makes both point at the same controller.
@@ -51,8 +53,13 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
 
         @JvmStatic fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
 
-        /** The band's default share of the label's box; symmetric insets of half of the rest. */
-        private const val BAND = 0.62f
+        /**
+         * The band's share of the label's box: 1 = the whole box, which is what the card itself
+         * uses for the centred, ellipsised line while the screen is off (user, 2026-11-30: "the
+         * visible range with the screen on should be as wide as it is with the screen off").
+         * Lower it with `debug.musiccover.scroll_band` to narrow the window again.
+         */
+        private const val BAND = 1f
         /** How long the line rests at either end of a sweep. */
         private const val HOLD_MS = 1500L
         /** A sweep runs at about this many dp a second. */
@@ -116,8 +123,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             return
         }
         val width = lineWidth()
-        val bandWidth = (box * bandShare()).roundToInt().coerceAtLeast(1)
-        if (width <= box || bandWidth >= box || !running) {
+        val bandWidth = (box * bandShare()).roundToInt().coerceIn(1, box)
+        if (width <= box || bandWidth <= 0 || !running) {
             // Nothing to sweep, or a paused card: the card's own centred, ellipsised line wins.
             stop()
             return

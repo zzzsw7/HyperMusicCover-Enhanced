@@ -8955,7 +8955,10 @@ public class Main extends XposedModule {
                 && (sMcArtInLyrics || LockLyrics.compactWithoutLyrics()) && sLyricUp);
         // Slide both text lines into the thumbnail's freed space as the artwork leaves.
         // Full-screen lyrics always hide it, by the same spring: switched, the title jumped there.
-        float hideP = fullScreenLyrics || foldedLyrics || sMcHideArt ? p * (1f - exc) : 0f;
+        // Stepped rather than switched (2026-11-30): leaving the spatial wallpaper for the cover
+        // flipped this in one frame, and the lines jumped from the thumbnail's slot to the middle
+        // of the card. See stepHideArt.
+        float hideP = stepHideArt(fullScreenLyrics || foldedLyrics || sMcHideArt ? p * (1f - exc) : 0f);
         View art = sCardArt;
         if (art != null) {
             // INVISIBLE at the far end, not GONE: the constraints around it are the card's
@@ -9082,6 +9085,69 @@ public class Main extends XposedModule {
         return sLyricArtP;
     }
 
+    /** The artwork-hide progress the card slides its text on, and its spring. */
+    private static float sHideArtP, sHideArtTo, sHideArtV;
+    private static long sHideArtAt;
+
+    /**
+     * One step of the artwork's hide progress (2026-11-30).
+     *
+     * The two looks either side of it are the card's own: the artwork in its slot with the lines
+     * centred, and the artwork gone with the lines in its place. Switching between them used to be
+     * a single frame, so leaving the spatial wallpaper for the cover made the song's name and
+     * artist jump from the left of the card to its middle (user: "it jumps from the left to the
+     * middle, a bit unnatural - could there be a transition?"). Sprung instead, with the cover's
+     * own spring, so they travel at the speed of the morph they belong to - and the artwork fades
+     * rather than popping, which is the same motion seen from the other end.
+     */
+    private static float stepHideArt(float to) {
+        // A capture is the app asking what the settled card looks like (see shootCard): it must
+        // not photograph a frame that is mid-flight.
+        if (sCardForced) {
+            sHideArtP = sHideArtTo = to;
+            sHideArtV = 0f;
+            sHideArtAt = 0L;
+            return sHideArtP;
+        }
+        if (to != sHideArtTo) {
+            // The target itself moves while the cover animates, so this is retargeted on most
+            // frames of a transition; the posted frame is guarded, and the first moved step is
+            // what carries the next ones.
+            sHideArtTo = to;
+            kickCardFrame();
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (sHideArtAt == 0L) {
+            sHideArtAt = now;
+        } else {
+            // A frame that stalled must not be integrated whole, or the text jumps by whatever
+            // the stall was, in one step, on the very transition this is smoothing.
+            float dt = Math.min(0.05f, (now - sHideArtAt) / 1000f);
+            sHideArtAt = now;
+            if (dt > 0f) {
+                final float zeta = EASE_COVER[0];
+                final float w0 = (float) (2 * Math.PI / CoverMorphLayer.response());
+                final float k = w0 * w0, damp = 2f * zeta * w0;
+                int steps = Math.max(1, (int) Math.ceil(dt * 240f));
+                float h = dt / steps;
+                for (int i = 0; i < steps; i++) {
+                    float a = -k * (sHideArtP - to) - damp * sHideArtV;
+                    sHideArtV += a * h;
+                    sHideArtP += sHideArtV * h;
+                }
+                if (sHideArtP < 0f) sHideArtP = 0f;
+                if (sHideArtP > 1f) sHideArtP = 1f;
+                // Both ends are exact: they are the two states the card has always had, and the
+                // artwork is only INVISIBLE at a hideP of exactly 1.
+                if (Math.abs(sHideArtP - to) < 0.002f && Math.abs(sHideArtV) < 0.02f) {
+                    sHideArtP = to;
+                    sHideArtV = 0f;
+                }
+            }
+        }
+        return sHideArtP;
+    }
+
     /**
      * Asks for one frame of the card's pass.
      *
@@ -9090,8 +9156,7 @@ public class Main extends XposedModule {
      * from there every step writes a different alpha, scale and translationX, and those are what
      * carry the next frame.
      */
-    private static void kickCardFrame() {
-        final View card = sCardGuarded;
+    private static void kickCardFrame() {        final View card = sCardGuarded;
         if (card == null || sCardFramePosted) return;
         sCardFramePosted = true;
         card.postOnAnimation(new Runnable() {
