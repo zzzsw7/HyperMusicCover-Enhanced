@@ -81,6 +81,10 @@ internal class MediaTextMarquee private constructor(val view: TextView) {
     private var lastText: String? = null
     private var bandReadAt = 0L
     private var bandRead: Float? = null
+    /** Cached [lineWidth] result, so a frame does not re-measure the same line. */
+    private var widthText: CharSequence? = null
+    private var widthSize = 0f
+    private var width = 0f
 
     private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -229,10 +233,20 @@ internal class MediaTextMarquee private constructor(val view: TextView) {
      * with an ellipsis and its layout only reports the cut width - a line that looked like it
      * fitted would never be armed.
      */
+    /**
+     * The line's width. Measured once per (text, text size): this runs on every pre-draw of the
+     * card, and measuring costs more than the comparison that now guards it.
+     */
     private fun lineWidth(): Float {
         val text = view.text ?: return 0f
         if (text.isEmpty()) return 0f
-        return view.paint.measureText(text, 0, text.length)
+        val size = view.textSize
+        if (text == widthText && size == widthSize) return width
+        val measured = view.paint.measureText(text, 0, text.length)
+        widthText = text
+        widthSize = size
+        width = measured
+        return measured
     }
 
     /** The band's share of the label's box, from [PROP] when it holds a usable number. */
