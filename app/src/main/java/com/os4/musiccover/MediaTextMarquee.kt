@@ -66,6 +66,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         private const val MIN_SWEEP_MS = 1400L
         private const val MAX_SWEEP_MS = 9000L
         private const val PROP = "debug.musiccover.scroll_band"
+        /** A translation that changed this much between two frames was a jump, not an animation. */
+        private const val JUMP_PX = 80f
     }
 
     private val band = Rect()
@@ -86,6 +88,10 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastAwake = false
     private var lastShown = false
     private var lastState: String? = null
+    /** How much of the card's translation has been cancelled to absorb a jump, and its state. */
+    private var cancelled = 0f
+    private var lastTranslation = 0f
+    private var lastDrawnAt = 0L
 
     private val line = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -101,22 +107,31 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             }
             textPaint.color = drawColor
             val width = textPaint.measureText(text, 0, text.length)
-            // Where the card's layout puts this line, ignoring the translation it applies on top.
-            val apply = -view.translationX
+            val now = SystemClock.uptimeMillis()
+            val translation = view.translationX
+            // A translation the card changes by a jump rather than by animating is the one thing
+            // that has to be taken back out: measured 8.8 -> 262 in a single frame when the cover
+            // took over, which the user saw as the lines jumping from the left to the middle.
+            // Whatever it animates is followed as it is, so the entry of the card looks exactly
+            // like the card's own text and nothing can jump at the hand-over (2026-11-30).
+            if (now - lastDrawnAt <= 50L && kotlin.math.abs(translation - lastTranslation) >= JUMP_PX) {
+                cancelled += translation - lastTranslation
+            }
+            lastTranslation = translation
+            lastDrawnAt = now
+            // The card's own position for this line, with any jump it made taken back out.
+            val apply = translation - cancelled
             val x: Float
-            val clipLeft: Float
-            val clipRight: Float
             if (width <= box) {
                 x = view.paddingLeft + (box - width) / 2f + apply
-                clipLeft = view.paddingLeft.toFloat()
-                clipRight = (view.paddingLeft + box).toFloat()
             } else {
                 x = band.left - offset() + apply
-                clipLeft = view.paddingLeft.toFloat()
-                clipRight = (view.paddingLeft + box).toFloat()
             }
             canvas.save()
-            canvas.clipRect(clipLeft, 0f, clipRight, view.height.toFloat())
+            canvas.clipRect(
+                view.paddingLeft.toFloat(), 0f,
+                (view.paddingLeft + box).toFloat(), view.height.toFloat()
+            )
             canvas.drawText(text, 0, text.length, x, baseline, textPaint)
             canvas.restore()
         }
@@ -147,6 +162,9 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             if (text != lastText) {
                 lastText = text
                 startedAt = 0L
+                // A new line starts where the card puts it, not where the last one was held.
+                cancelled = 0f
+                lastDrawnAt = 0L
             }
             arm(box, bandWidth, width)
             start()
@@ -155,6 +173,12 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         // what a transition that flickers between two looks has to be read on.
         if (state != lastState) {
             lastState = state
+            if (state == "off" || state == "paused" || state == "not-laid-out") {
+                // The card draws its own line again: forget the jump we were holding off, so the
+                // next takeover starts exactly where the card has it.
+                cancelled = 0f
+                lastDrawnAt = 0L
+            }
             Xp.log("MCScroll: $name@${Integer.toHexString(System.identityHashCode(view))} -> $state"
                 + " (enabled=$enabled running=$running box=$box line=${width.toInt()}"
                 + " band=$bandWidth tx=${view.translationX})")
