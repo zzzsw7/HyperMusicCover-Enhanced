@@ -44,6 +44,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         val maxWidth: Int,
         val paddingLeft: Int,
         val paddingRight: Int,
+        val lpWidth: Int,
+        val lpHeight: Int,
     )
 
     /** One controller per label, whichever copy of the card asked for it. */
@@ -110,10 +112,11 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         if (original == null) {
             original = Original(view.ellipsize, view.isSelected, view.marqueeRepeatLimit,
                 view.isHorizontallyScrollable, view.maxLines, view.maxHeight, view.maxWidth,
-                view.paddingLeft, view.paddingRight)
+                view.paddingLeft, view.paddingRight,
+                view.layoutParams?.width ?: 0, view.layoutParams?.height ?: 0)
         }
         val saved = original ?: return
-        if (!sweeping && view.maxWidth == saved.maxWidth && view.width > 0) {
+        if (!clipped && view.width > 0) {
             // The card's own measurements, taken while nothing is pinned: this is the box the
             // band has to sit in.
             pinnedBox = view.width - saved.paddingLeft - saved.paddingRight
@@ -210,8 +213,17 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private fun arm(box: Int, bandWidth: Int, width: Float) {
         val inset = (box - bandWidth) / 2
         // Keep the card's box: an unwrapped line otherwise asks for its full width and the card
-        // re-centres the grown label, which would carry the band off the card.
-        if (pinnedBox > 0 && view.maxWidth != pinnedBox) view.maxWidth = pinnedBox
+        // re-centres the grown label, which would carry the band off the card. `maxWidth` alone is
+        // not enough - TextView clamps before the paddings, so the pinned layout width is what
+        // really holds the box the card measured.
+        if (pinnedBox > 0) {
+            if (view.maxWidth != pinnedBox) view.maxWidth = pinnedBox
+            val lp = view.layoutParams
+            if (lp != null && lp.width != pinnedBox) {
+                lp.width = pinnedBox
+                view.layoutParams = lp
+            }
+        }
         if (view.paddingLeft != inset || view.paddingRight != inset) {
             view.setPadding(inset, view.paddingTop, inset, view.paddingBottom)
         }
@@ -273,6 +285,17 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         return maxOf(measured, laid)
     }
 
+    /** Give the label back the width the card's own layout asked for. */
+    private fun unpin(saved: Original) {
+        val lp = view.layoutParams
+        if (lp != null && (lp.width != saved.lpWidth || lp.height != saved.lpHeight)) {
+            lp.width = saved.lpWidth
+            lp.height = saved.lpHeight
+            view.layoutParams = lp
+        }
+        if (view.maxWidth != saved.maxWidth) view.maxWidth = saved.maxWidth
+    }
+
     /** Put the card's own presentation back, but stay ready to sweep again. */
     private fun cardLayout(saved: Original) {
         if (view.paddingLeft != saved.paddingLeft || view.paddingRight != saved.paddingRight) {
@@ -282,7 +305,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         if (view.ellipsize != saved.ellipsize) view.ellipsize = saved.ellipsize
         if (view.marqueeRepeatLimit != saved.repeatLimit) view.marqueeRepeatLimit = saved.repeatLimit
         if (view.isHorizontallyScrollable != saved.horizontal) view.setHorizontallyScrolling(saved.horizontal)
-        if (view.maxWidth != saved.maxWidth) view.maxWidth = saved.maxWidth
+        unpin(saved)
         if (saved.maxLines >= 0) {
             if (view.maxLines != saved.maxLines) view.maxLines = saved.maxLines
         } else if (view.maxHeight != saved.maxHeight) {
@@ -309,7 +332,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         view.ellipsize = saved.ellipsize
         view.marqueeRepeatLimit = saved.repeatLimit
         view.setHorizontallyScrolling(saved.horizontal)
-        view.maxWidth = saved.maxWidth
+        unpin(saved)
         if (saved.maxLines >= 0) view.maxLines = saved.maxLines
         else view.maxHeight = saved.maxHeight
         view.isSelected = saved.selected
