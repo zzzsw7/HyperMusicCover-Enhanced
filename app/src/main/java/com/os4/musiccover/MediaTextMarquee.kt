@@ -88,6 +88,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastEnabled = false
     private var lastAwake = false
     private var lastShown = false
+    private var lastState: String? = null
 
     private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -113,29 +114,38 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     }
 
     fun update(enabled: Boolean, running: Boolean) {
-        if (!enabled) {
-            stop()
-            return
-        }
         val box = view.width - view.paddingLeft - view.paddingRight
-        if (box <= 0 || view.height <= 0) {
+        val width = if (box > 0) lineWidth() else 0f
+        val bandWidth = if (box > 0) (box * bandShare()).roundToInt().coerceIn(1, box) else 0
+        val state = when {
+            !enabled -> "off"
+            box <= 0 || view.height <= 0 -> "not-laid-out"
+            !running -> "paused"
+            width <= box -> "fits"
+            bandWidth <= 0 -> "no-band"
+            else -> "sweep"
+        }
+        if (state != "sweep") {
+            // Nothing to sweep, a paused card, or the switch off: the card's own centred,
+            // ellipsised line wins.
             stop()
-            return
+        } else {
+            val text = view.text?.toString()
+            if (text != lastText) {
+                lastText = text
+                startedAt = 0L
+            }
+            arm(box, bandWidth, width)
+            start()
         }
-        val width = lineWidth()
-        val bandWidth = (box * bandShare()).roundToInt().coerceIn(1, box)
-        if (width <= box || bandWidth <= 0 || !running) {
-            // Nothing to sweep, or a paused card: the card's own centred, ellipsised line wins.
-            stop()
-            return
+        // `op scrolllabels` gives a snapshot; this gives the order things happened in, which is
+        // what a transition that flickers between two looks has to be read on (2026-11-30).
+        if (state != lastState) {
+            lastState = state
+            Xp.log("MCScroll: $name@${Integer.toHexString(System.identityHashCode(view))} -> $state"
+                + " (enabled=$enabled running=$running box=$box line=${width.toInt()}"
+                + " band=$bandWidth w=${view.width} x=${view.translationX})")
         }
-        val text = view.text?.toString()
-        if (text != lastText) {
-            lastText = text
-            startedAt = 0L
-        }
-        arm(box, bandWidth, width)
-        start()
     }
 
     fun describe(): String {

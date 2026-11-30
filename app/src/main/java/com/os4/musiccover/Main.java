@@ -9248,6 +9248,12 @@ public class Main extends XposedModule {
             new java.util.WeakHashMap<>();
     private static final int[] LOC_TEXT = new int[2];
 
+    private static String role(TextView text) {
+        if (text == sCardTitle) return "title";
+        if (text == sCardArtist) return "artist";
+        return text.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(text));
+    }
+
     private static void applyTextOffset(TextView text, float dx) {
         text.getLocationOnScreen(LOC_TEXT);
         // What is left after taking the view's own translation out is where the card put its box.
@@ -9258,11 +9264,18 @@ public class Main extends XposedModule {
         if (state == null) {
             sTextOffsets.put(text, new float[] { target, now });
             if (text.getTranslationX() != dx) text.setTranslationX(dx);
+            // A label the module has not seen before starts where the card put it - there is
+            // nothing to glide from, so this is the one jump that cannot be smoothed.
+            Xp.log(TAG + "text first sight: " + role(text) + " box=" + boxX + " dx=" + dx);
             return;
         }
         float dt = (now - state[1]) / 1000f;
         state[1] = now;
         float landed = state[0];
+        if (Math.abs(target - landed) > 60f) {
+            Xp.log(TAG + "text move: " + role(text) + " target=" + target + " was=" + landed
+                    + " box=" + boxX + " dx=" + dx + " dt=" + dt);
+        }
         if (sCardForced || dt <= 0f || dt > 0.25f) {
             // A capture must not photograph a frame mid-flight, and a stall is not a motion.
             landed = target;
