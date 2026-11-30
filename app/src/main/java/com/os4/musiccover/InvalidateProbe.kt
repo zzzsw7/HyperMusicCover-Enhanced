@@ -12,6 +12,7 @@ import android.view.View
  */
 internal object InvalidateProbe {
     private val counts = HashMap<String, Int>()
+    private val stacks = HashMap<String, String>()
     private var until = 0L
     private var armedAt = 0L
 
@@ -24,7 +25,12 @@ internal object InvalidateProbe {
                         val parent = (view.parent as? View)?.javaClass?.simpleName ?: "-"
                         val key = view.javaClass.name + " in " + parent + "#" +
                             Integer.toHexString(System.identityHashCode(view)).take(5)
-                        counts[key] = (counts[key] ?: 0) + 1
+                        val count = (counts[key] ?: 0) + 1
+                        counts[key] = count
+                        if (count == 5) {
+                            stacks[key] = Thread.currentThread().stackTrace
+                                .take(14).joinToString("\n") { "    at $it" }
+                        }
                     }
                 }
                 chain.proceed()
@@ -34,6 +40,7 @@ internal object InvalidateProbe {
 
     @JvmStatic fun arm(ms: Long) {
         counts.clear()
+        stacks.clear()
         armedAt = SystemClock.uptimeMillis()
         until = armedAt + ms
         Xp.log("MCInval: counting for ${ms}ms")
@@ -44,8 +51,10 @@ internal object InvalidateProbe {
         val elapsed = (SystemClock.uptimeMillis() - armedAt).coerceAtLeast(1L)
         val total = counts.values.sum()
         val top = counts.entries.sortedByDescending { it.value }.take(10)
-            .joinToString(", ") { "${it.key}=${it.value}" }
+            .joinToString("\n  ") { "${it.key}=${it.value}" }
+        val stacksOfTop = counts.entries.sortedByDescending { it.value }.take(2)
+            .joinToString("\n") { "${it.key}:\n${stacks[it.key] ?: "    (no stack)"}" }
         return "MCInval: ${total} invalidations in ${elapsed}ms " +
-            "(${"%.1f".format(total * 1000f / elapsed)}/s): $top"
+            "(${"%.1f".format(total * 1000f / elapsed)}/s):\n  $top\n$stacksOfTop"
     }
 }
