@@ -9230,40 +9230,50 @@ public class Main extends XposedModule {
     }
 
     /**
-     * Per-label smoothing of the card's own text offset (2026-11-30).
+     * Where the card's two lines land, approached rather than jumped to (2026-11-30).
      *
-     * The card picks that offset from the look it is in - beside the artwork, in the thumbnail's
-     * slot while the artwork leaves, or centred across the card once it is gone - and some of those
-     * answers are a long way apart: measured 330px within one frame when the cover took over from
-     * the spatial wallpaper, which the user saw as the song's name and artist jumping from the
-     * left of the card to its middle. The offset is approached rather than set, so a change of look
-     * slides over about 150ms whatever caused it, and a motion the card is already animating only
-     * lags by a frame or two.
+     * The card picks the text's offset from the look it is in - beside the artwork, in the
+     * thumbnail's slot while the artwork leaves, or centred across the card once it is gone - and
+     * some of those answers are a long way apart: measured 330px within one frame when the cover
+     * took over, which the user saw as the song's name and artist jumping from the left of the card
+     * to its middle. Smoothing the offset alone fixed the lock-entry path but not tapping the clock
+     * into the cover, where the card also re-lays out and the label's own box moves.
+     *
+     * So what is smoothed is where the line **lands**: the box's position on screen plus the
+     * offset, approached with a 70ms low-pass, and the translation handed to the view is whatever
+     * puts it there. A change of look then slides over ~150ms whichever end of it moved, and a
+     * motion the card is already animating only lags by a frame or two.
      */
     private static final java.util.WeakHashMap<TextView, float[]> sTextOffsets =
             new java.util.WeakHashMap<>();
+    private static final int[] LOC_TEXT = new int[2];
 
     private static void applyTextOffset(TextView text, float dx) {
+        text.getLocationOnScreen(LOC_TEXT);
+        // What is left after taking the view's own translation out is where the card put its box.
+        float boxX = LOC_TEXT[0] - text.getTranslationX();
+        float target = boxX + dx;
         long now = android.os.SystemClock.uptimeMillis();
         float[] state = sTextOffsets.get(text);
         if (state == null) {
-            sTextOffsets.put(text, new float[] { dx, now });
+            sTextOffsets.put(text, new float[] { target, now });
             if (text.getTranslationX() != dx) text.setTranslationX(dx);
             return;
         }
         float dt = (now - state[1]) / 1000f;
         state[1] = now;
-        float value = state[0];
+        float landed = state[0];
         if (sCardForced || dt <= 0f || dt > 0.25f) {
             // A capture must not photograph a frame mid-flight, and a stall is not a motion.
-            value = dx;
+            landed = target;
         } else {
             float alpha = 1f - (float) Math.exp(-dt / 0.07f);
-            value += (dx - value) * alpha;
-            if (Math.abs(dx - value) < 0.5f) value = dx;
+            landed += (target - landed) * alpha;
+            if (Math.abs(target - landed) < 0.5f) landed = target;
         }
-        state[0] = value;
-        if (text.getTranslationX() != value) text.setTranslationX(value);
+        state[0] = landed;
+        float want = landed - boxX;
+        if (text.getTranslationX() != want) text.setTranslationX(want);
     }
 
     /** Where the card's text would start with the thumbnail showing. */
