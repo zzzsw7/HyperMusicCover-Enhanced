@@ -215,6 +215,15 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         startedAt = 0L
     }
 
+    /** Drop the sweep for good: the card that owns the label is going away. */
+    fun restore() {
+        stop()
+        lastText = null
+        lastEnabled = false
+        lastAwake = false
+        lastShown = false
+    }
+
     /** How far along the line the sweep is, in pixels from its start. */
     private fun offset(): Float {
         if (sweepMs <= 0L) return 0f
