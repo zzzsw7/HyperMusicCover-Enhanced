@@ -34,8 +34,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(curl -sS https://api.github.com/repos/Lewewe/HyperMusicCover-Enhanced/releases/latest \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('tag_name',''))")
+          # 用带 token 的 gh api：curl 匿名请求在 runner 上会被限流，拿回来是空的。
+          TAG=$(gh api repos/Lewewe/HyperMusicCover-Enhanced/releases/latest --jq .tag_name 2>/dev/null || true)
+          gh api repos/Lewewe/HyperMusicCover-Enhanced/releases/latest --jq '.body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [ -z "$TAG" ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
@@ -94,10 +95,15 @@ jobs:
           CODE: ${{ steps.build.outputs.code }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          {
+            echo "Built by this fork from upstream $TAG."
+            echo
+            echo "versionCode: $CODE"
+            echo
+            cat upstream-notes.md
+          } > notes.md
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
-            --notes "Built by this fork from upstream $TAG.
-
-          versionCode: $CODE" \
+            --notes-file notes.md \
             "out/HyperMusicCover-Enhanced-$TAG.apk"
