@@ -47,16 +47,18 @@ jobs:
           fi
           echo "upstream=$TAG"
 
-      - name: Merge upstream
+      - name: Merge upstream release
         if: steps.upstream.outputs.skip == '0'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
         run: |
           git config user.name "release-bot"
           git config user.email "release-bot@users.noreply.github.com"
           git remote add upstream https://github.com/Lewewe/HyperMusicCover-Enhanced.git || true
-          git fetch upstream main
-          # 先合并再构建：发出去的包 = 上游最新代码 + 我们的补丁。
-          # 冲突时这一步失败，后面不会构建、也不会发版（不会丢我们的改动）。
-          git merge --no-edit upstream/main
+          # 只跟"上游发布出来的那个 tag"，不跟 main：发出去的包 = 上游这一版发布代码 + 我们的补丁。
+          # 冲突时这一步失败，后面不构建也不发版（不会丢我们的改动）。
+          git fetch upstream --tags
+          git merge --no-edit "$TAG"
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
