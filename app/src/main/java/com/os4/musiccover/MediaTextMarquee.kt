@@ -89,6 +89,9 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastAwake = false
     private var lastShown = false
     private var lastState: String? = null
+    private var lastGeomLeft = Int.MIN_VALUE
+    private var lastGeomWidth = -1
+    private var lastGeomTx = Float.NaN
 
     private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -146,6 +149,21 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
                 + " (enabled=$enabled running=$running box=$box line=${width.toInt()}"
                 + " band=$bandWidth w=${view.width} x=${view.translationX})")
         }
+        // Where the label the CARD DRAWS actually is, every time it moves by a visible amount: a
+        // jump can come from the card's layout (left/width) with no translation at all, which no
+        // offset-based smoothing can see.
+        val at = IntArray(2).also { view.getLocationOnScreen(it) }
+        val tx = view.translationX
+        val moved = kotlin.math.abs(at[0] - lastGeomLeft) >= 8 ||
+            kotlin.math.abs(view.width - lastGeomWidth) >= 8 ||
+            kotlin.math.abs(tx - lastGeomTx) >= 8f
+        if (moved && lastGeomLeft != Int.MIN_VALUE) {
+            Xp.log("MCGeom: $name@${Integer.toHexString(System.identityHashCode(view))}"
+                + " left=${at[0]} w=${view.width} tx=$tx state=$state")
+        }
+        lastGeomLeft = at[0]
+        lastGeomWidth = view.width
+        lastGeomTx = tx
     }
 
     fun describe(): String {
