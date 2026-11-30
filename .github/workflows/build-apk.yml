@@ -61,8 +61,12 @@ jobs:
           MC_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
+          # The fork's builds have to outrank the official line in versionCode: the updater falls
+          # back to comparing versionCode whenever the version names do not parse ("en.NNN" does
+          # not), and at 900000+run it offered the official 1.1.1-3 (10101400) as an update - which
+          # is how the fork's build got replaced by the stock one on the project's test device.
           ./gradlew assembleRelease --no-daemon --stacktrace \
-            -PmcVersionCode=$((900000 + MC_CODE)) \
+            -PmcVersionCode=$((10101400 + MC_CODE)) \
             -PmcVersionName="en.$MC_CODE"
 
       - name: Collect APK
