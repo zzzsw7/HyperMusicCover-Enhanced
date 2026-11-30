@@ -121,10 +121,13 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
 
     fun describe(): String {
         val clip = if (view.getClipBounds(current)) current.toShortString() else "none"
-        return "$name w=${view.width} h=${view.height} pad=${view.paddingLeft},${view.paddingRight}" +
-            " gravity=${view.gravity} box=${box()} line=${lineWidth().toInt()}" +
-            " band=${band.width()} scroll=$scrolling x=${view.scrollX} clip=$clip" +
-            " text=${view.text?.length ?: 0}"
+        val at = IntArray(2).also { view.getLocationOnScreen(it) }
+        return "$name@${Integer.toHexString(System.identityHashCode(view))}" +
+            " w=${view.width} h=${view.height} at=${at[0]},${at[1]}" +
+            " pad=${view.paddingLeft},${view.paddingRight} gravity=${view.gravity}" +
+            " shown=${view.isShown} alpha=${view.alpha} ell=${view.ellipsize} sel=${view.isSelected}" +
+            " box=${box()} line=${lineWidth().toInt()} band=${band.width()}" +
+            " scroll=$scrolling x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}"
     }
 
     private fun start() {

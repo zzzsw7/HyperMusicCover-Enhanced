@@ -2407,6 +2407,73 @@ public class Main extends XposedModule {
         setAuto(true);
     }
 
+    /**
+     * Every text view of the song's labels in every window, for `op scrollprobe` (2026-11-30).
+     *
+     * The banded sweep is only as good as the view it is applied to, and the media card keeps more
+     * than one layout: the labels a holder hands us are not necessarily the ones the lock screen
+     * draws. This prints the geometry of all of them so the two can be told apart.
+     */
+    private static String scrollProbe() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            Object global = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null);
+            java.util.List<?> views = null;
+            for (java.lang.reflect.Field f : global.getClass().getDeclaredFields()) {
+                if (!java.util.List.class.isAssignableFrom(f.getType())) continue;
+                f.setAccessible(true);
+                Object v = f.get(global);
+                if (v instanceof java.util.List && ((java.util.List<?>) v).stream().anyMatch(o -> o instanceof View)) {
+                    views = (java.util.List<?>) v;
+                    break;
+                }
+            }
+            if (views == null) return "no windows";
+            int[] loc = new int[2];
+            for (Object o : views) {
+                if (!(o instanceof View)) continue;
+                View root = (View) o;
+                root.getLocationOnScreen(loc);
+                sb.append("window ").append(root.getClass().getSimpleName()).append(' ').append(root.getWidth())
+                        .append('x').append(root.getHeight()).append(" at=").append(loc[0]).append(',').append(loc[1])
+                        .append('\n');
+                walkLabels(root, sb, loc);
+            }
+        } catch (Throwable t) {
+            sb.append("probe failed: ").append(t);
+        }
+        return sb.toString();
+    }
+
+    /** Text views long enough to be a song title or artist, with what decides whether they scroll. */
+    private static void walkLabels(View v, StringBuilder sb, int[] loc) {
+        if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            CharSequence cs = t.getText();
+            String s = cs == null ? "" : cs.toString().trim();
+            if (s.length() >= 2) {
+                v.getLocationOnScreen(loc);
+                sb.append("  label ").append(t.getClass().getSimpleName()).append('@')
+                        .append(Integer.toHexString(System.identityHashCode(t)))
+                        .append(" w=").append(v.getWidth()).append(" h=").append(v.getHeight())
+                        .append(" at=").append(loc[0]).append(',').append(loc[1])
+                        .append(" pad=").append(v.getPaddingLeft()).append(',').append(v.getPaddingRight())
+                        .append(" vis=").append(v.getVisibility()).append(" shown=").append(v.isShown())
+                        .append(" alpha=").append(v.getAlpha())
+                        .append(" ell=").append(t.getEllipsize()).append(" sel=").append(t.isSelected())
+                        .append(" sx=").append(t.getScrollX())
+                        .append(" hscroll=").append(t.isHorizontallyScrollable())
+                        .append(" clip=").append(v.getClipBounds())
+                        .append(" text[").append(s.length()).append("]=")
+                        .append(s.length() > 14 ? s.substring(0, 14) : s).append('\n');
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) walkLabels(g.getChildAt(i), sb, loc);
+        }
+    }
+
     private static synchronized void registerReceiver(Context ctx) {
         if (sReceiverRegistered) {
             return;
@@ -3315,6 +3382,8 @@ public class Main extends XposedModule {
                                 + "\n" + ExtensionSpectrum.describe());
                     } else if ("mediastate".equals(op)) {
                         setResultData(MediaCardRuntime.describe());
+                    } else if ("scrollprobe".equals(op)) {
+                        setResultData(scrollProbe());
                     } else if ("minicfg".equals(op)) {
                         MiniPlayerRuntime.applyConfig(c, i.getStringExtra("json"));
                         saveState();
