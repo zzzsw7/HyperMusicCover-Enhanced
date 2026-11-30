@@ -196,6 +196,7 @@ object MediaCardRuntime {
             } }
         }
         installFlip(loader)
+        ScrollProbe.install()
         Xp.log("Media card customization hooks installed")
     }
 
