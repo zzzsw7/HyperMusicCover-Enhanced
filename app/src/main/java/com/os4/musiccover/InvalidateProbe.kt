@@ -31,14 +31,14 @@ internal object InvalidateProbe {
         }.onFailure { Xp.w("invalidate probe failed: $it") }
     }
 
-    fun arm(ms: Long) {
+    @JvmStatic fun arm(ms: Long) {
         counts.clear()
         armedAt = SystemClock.uptimeMillis()
         until = armedAt + ms
         Xp.log("MCInval: counting for ${ms}ms")
     }
 
-    fun report(): String {
+    @JvmStatic fun report(): String {
         if (armedAt == 0L) return "not armed"
         val elapsed = (SystemClock.uptimeMillis() - armedAt).coerceAtLeast(1L)
         val total = counts.values.sum()
