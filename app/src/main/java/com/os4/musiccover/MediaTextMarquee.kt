@@ -183,7 +183,20 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         applied = want - cardTranslation
         // One pixel is the resolution of the position being read; chasing it would redraw forever.
         if (kotlin.math.abs(current - want) >= 1f) view.translationX = want
+        // Whether that write survives to the next frame is the question this answers: if the OEM
+        // writes translationX again after us, the glide is invisible and the text still jumps.
+        if (kotlin.math.abs(want - lastWant) >= 20f || kotlin.math.abs(current - lastWant) >= 20f) {
+            if (kotlin.math.abs(cardTranslation - lastCardTx) >= 20f || kotlin.math.abs(current - lastWant) >= 20f) {
+                Xp.log("MCFollow: $name card=$cardTranslation want=$want now=$current"
+                    + " target=$target smoothed=$smoothedVisible dt=$dt")
+            }
+        }
+        lastWant = want
+        lastCardTx = cardTranslation
     }
+
+    private var lastWant = 0f
+    private var lastCardTx = 0f
 
     fun describe(): String {
         val at = IntArray(2).also { view.getLocationOnScreen(it) }
