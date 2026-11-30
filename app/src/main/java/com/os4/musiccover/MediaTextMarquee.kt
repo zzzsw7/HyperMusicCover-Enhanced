@@ -3,7 +3,6 @@ package com.os4.musiccover
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -15,36 +14,33 @@ import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
- * The card's two song lines, drawn by the module: centred while they fit, swept through the
- * label's box while they do not.
+ * A song label whose line sweeps inside its own box - or inside a narrower band in the middle of
+ * it, if `debug.musiccover.scroll_band` asks for one.
  *
- * ## Why the module draws them
+ * ## Why it is drawn, not scrolled
  *
- * Two separate problems, both measured on the phone (2026-11-30):
+ * `TextView.setEllipsize(MARQUEE)` lays an over-long line out from the view's own left edge, so
+ * arming it dragged the card's centred title off centre the moment the screen came on, while the
+ * always-on display - where the marquee is paused - still had it centred (user, 2026-11-30: "the
+ * song name is not centred with scrolling song info on, screen on").
  *
- * 1. `TextView.setEllipsize(MARQUEE)` lays an over-long line out from the view's own left edge, so
- *    arming it dragged the card's centred title off centre the moment the screen came on - while
- *    the always-on display, where the marquee is paused, still had it centred (user: "the song
- *    name is not centred with scrolling song info on, screen on").
- * 2. The OEM media header moves its own text in a single frame when the cover takes over from the
- *    spatial wallpaper - measured translation 8.8 -> 262 with no intermediate frame - and that
- *    translation is *its* to write: driving it from a pre-draw pass did not survive the frame, so
- *    the lines jumped from the left of the card to its middle (user, twice: "it jumps").
+ * Driving the TextView itself does not work either (2026-11-30, measured): a horizontally
+ * scrolling TextView asks its parent for the whole line's width, so the card re-measures and
+ * re-centres the label - pinning `maxWidth` and the layout width kept the view at 679px but the
+ * parent still laid it out where the grown label would have gone (x=-150 instead of x=296), which
+ * put the band over the card's left edge. The label is therefore **left exactly as the card laid
+ * it out** and the sweeping line is painted on top of it: a drawable in the view's overlay clips
+ * to the band and draws the whole line at the sweep's offset, while the view's own text is made
+ * transparent for the duration.
  *
- * So the lines are painted here instead. The label keeps its box, centring and layout untouched;
- * its own text is made transparent and this drawable paints the same line at
+ * The window is the label's whole box by default, so the range text is seen in matches the paused
+ * card (user, 2026-11-30: "the visible range with the screen on should be as wide as with the
+ * screen off"); the line travels **left** through it - the direction the native marquee had - and
+ * its start sits at the window's left edge, so nothing ever reaches the card's own edges. A line
+ * that fits its box, and a paused card (screen off, always-on display), keep the card's own
+ * centred, ellipsised presentation.
  *
- *     laid-out position - view.translationX
- *
- * which is the position the card's *layout* gives it. The OEM's translations move the view; taking
- * that translation back out means our line simply does not follow them, so there is nothing left
- * to jump. A line that fits is centred in the box; a longer one sweeps left through the box (the
- * direction the native marquee had), at 42dp/s, resting 1.5s at either end.
- *
- * `debug.musiccover.scroll_band` (0.3-1.0, default 1.0) narrows the sweep window: 1.0 is the whole
- * box, which is what the paused card shows, so the visible range matches the screen-off one.
- *
- * One controller per text view: the card keeps more than one copy of its labels (the one a holder
+ * One instance per text view: the card keeps more than one copy of its labels (the one a holder
  * reports and the one the header draws), and [of] makes both point at the same controller.
  */
 internal class MediaTextMarquee private constructor(val view: TextView, private val name: String) {
@@ -57,7 +53,12 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
 
         @JvmStatic fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
 
-        /** The sweep window's share of the label's box; 1 = the whole box. */
+        /**
+         * The band's share of the label's box: 1 = the whole box, which is what the card itself
+         * uses for the centred, ellipsised line while the screen is off (user, 2026-11-30: "the
+         * visible range with the screen on should be as wide as it is with the screen off").
+         * Lower it with `debug.musiccover.scroll_band` to narrow the window again.
+         */
         private const val BAND = 1f
         /** How long the line rests at either end of a sweep. */
         private const val HOLD_MS = 1500L
@@ -66,11 +67,13 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         private const val MIN_SWEEP_MS = 1400L
         private const val MAX_SWEEP_MS = 9000L
         private const val PROP = "debug.musiccover.scroll_band"
-        /** A translation that changed this much between two frames was a jump, not an animation. */
-        private const val JUMP_PX = 80f
+        /** How long the line has to hold still before its position is taken as the one to keep. */
+        private const val HOLD_SETTLE_MS = 400L
     }
 
     private val band = Rect()
+    private val bounds = Rect()
+    /** The colour the label had before it was made transparent, and what the sweep paints with. */
     private var drawColor = Color.WHITE
     private var originalColor: Int? = null
     private var overlayAdded = false
@@ -87,52 +90,21 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastEnabled = false
     private var lastAwake = false
     private var lastShown = false
-    private var lastState: String? = null
-    /** How much of the card's translation has been cancelled to absorb a jump, and its state. */
-    private var cancelled = 0f
-    private var lastTranslation = 0f
-    private var lastDrawnAt = 0L
 
-    private val line = object : Drawable() {
+    private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
             val text = view.text ?: return
-            if (text.isEmpty()) return
-            val box = boxWidth()
-            if (box <= 0 || view.height <= 0) return
+            if (text.isEmpty() || band.isEmpty) return
             val baseline = baseline()
             if (baseline <= 0f) return
             val textPaint = paint ?: TextPaint(view.paint).also {
-                it.textAlign = Paint.Align.LEFT
+                it.textAlign = android.graphics.Paint.Align.LEFT
                 paint = it
             }
             textPaint.color = drawColor
-            val width = textPaint.measureText(text, 0, text.length)
-            val now = SystemClock.uptimeMillis()
-            val translation = view.translationX
-            // A translation the card changes by a jump rather than by animating is the one thing
-            // that has to be taken back out: measured 8.8 -> 262 in a single frame when the cover
-            // took over, which the user saw as the lines jumping from the left to the middle.
-            // Whatever it animates is followed as it is, so the entry of the card looks exactly
-            // like the card's own text and nothing can jump at the hand-over (2026-11-30).
-            if (now - lastDrawnAt <= 50L && kotlin.math.abs(translation - lastTranslation) >= JUMP_PX) {
-                cancelled += translation - lastTranslation
-            }
-            lastTranslation = translation
-            lastDrawnAt = now
-            // The card's own position for this line, with any jump it made taken back out.
-            val apply = translation - cancelled
-            val x: Float
-            if (width <= box) {
-                x = view.paddingLeft + (box - width) / 2f + apply
-            } else {
-                x = band.left - offset() + apply
-            }
             canvas.save()
-            canvas.clipRect(
-                view.paddingLeft.toFloat(), 0f,
-                (view.paddingLeft + box).toFloat(), view.height.toFloat()
-            )
-            canvas.drawText(text, 0, text.length, x, baseline, textPaint)
+            canvas.clipRect(band)
+            canvas.drawText(text, 0, text.length, (band.left - offset()).toFloat(), baseline, textPaint)
             canvas.restore()
         }
 
@@ -143,56 +115,83 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     }
 
     fun update(enabled: Boolean, running: Boolean) {
-        val box = boxWidth()
-        val width = if (box > 0) lineWidth() else 0f
-        val bandWidth = if (box > 0) (box * bandShare()).roundToInt().coerceIn(1, box) else 0
-        val state = when {
-            !enabled -> "off"
-            box <= 0 || view.height <= 0 -> "not-laid-out"
-            !running -> "paused"
-            width <= box -> "centred"
-            bandWidth <= 0 -> "no-band"
-            else -> "sweep"
-        }
-        if (state == "off" || state == "not-laid-out" || state == "paused") {
-            // The card's own line again, wherever it puts it.
+        if (!enabled) {
             stop()
-        } else {
-            val text = view.text?.toString()
-            if (text != lastText) {
-                lastText = text
-                startedAt = 0L
-                // A new line starts where the card puts it, not where the last one was held.
-                cancelled = 0f
-                lastDrawnAt = 0L
-            }
-            arm(box, bandWidth, width)
-            start()
+            frozen = false
+            return
         }
-        // `op scrolllabels` gives a snapshot; this gives the order things happened in, which is
-        // what a transition that flickers between two looks has to be read on.
-        if (state != lastState) {
-            lastState = state
-            if (state == "off" || state == "paused" || state == "not-laid-out") {
-                // The card draws its own line again: forget the jump we were holding off, so the
-                // next takeover starts exactly where the card has it.
-                cancelled = 0f
-                lastDrawnAt = 0L
-            }
-            Xp.log("MCScroll: $name@${Integer.toHexString(System.identityHashCode(view))} -> $state"
-                + " (enabled=$enabled running=$running box=$box line=${width.toInt()}"
-                + " band=$bandWidth tx=${view.translationX})")
+        val box = view.width - view.paddingLeft - view.paddingRight
+        if (box <= 0 || view.height <= 0) {
+            stop()
+            frozen = false
+            return
         }
+        val width = lineWidth()
+        val bandWidth = (box * bandShare()).roundToInt().coerceIn(1, box)
+        // Where the lock screen put this line, held there once it has settled (2026-11-30, user:
+        // "with the screen on, hold the song's name and info in place"): the card slides them into
+        // the artwork's slot in one frame when the cover is switched on, and that is the jump.
+        holdSlot(running)
+        if (width <= box || bandWidth <= 0 || !running) {
+            // Nothing to sweep, or a paused card: the card's own centred, ellipsised line wins.
+            stop()
+            return
+        }
+        val text = view.text?.toString()
+        if (text != lastText) {
+            lastText = text
+            startedAt = 0L
+        }
+        arm(box, bandWidth, width)
+        start()
+    }
+
+    private var frozen = false
+    private var frozenTx = 0f
+    private var settledSince = 0L
+    private var settledAt = Int.MIN_VALUE
+
+    /**
+     * Holds the line where the lock screen first settled it.
+     *
+     * Everything the card does to these two lines after the screen is on - sliding them into the
+     * artwork's slot when the cover is switched on, and back out again - is a translation it writes
+     * itself, and it writes it in one frame rather than animating it. The position is therefore
+     * taken once the line has held still for [HOLD_SETTLE_MS] and written back every pass after
+     * that, so the card's later translations move nothing. Reset whenever the line stops being
+     * drawn (screen off, card gone), so the next lock visit starts from wherever the card puts it.
+     */
+    private fun holdSlot(running: Boolean) {
+        if (!running) {
+            frozen = false
+            settledSince = 0L
+            settledAt = Int.MIN_VALUE
+            return
+        }
+        val at = IntArray(2).also { view.getLocationOnScreen(it) }
+        val now = SystemClock.uptimeMillis()
+        if (at[0] != settledAt) {
+            settledAt = at[0]
+            settledSince = now
+        }
+        if (!frozen) {
+            if (settledSince != 0L && now - settledSince >= HOLD_SETTLE_MS) {
+                frozen = true
+                frozenTx = view.translationX
+                Xp.log("MCScroll: $name held at x=$settledAt tx=$frozenTx")
+            }
+            return
+        }
+        if (view.translationX != frozenTx) view.translationX = frozenTx
     }
 
     fun describe(): String {
         val at = IntArray(2).also { view.getLocationOnScreen(it) }
         return "$name@${Integer.toHexString(System.identityHashCode(view))}" +
-            " w=${view.width} h=${view.height} at=${at[0]},${at[1]} tx=${view.translationX}" +
-            " pad=${view.paddingLeft},${view.paddingRight}" +
+            " w=${view.width} h=${view.height} at=${at[0]},${at[1]} pad=${view.paddingLeft},${view.paddingRight}" +
             " shown=${view.isShown} alpha=${view.alpha} color=${Integer.toHexString(view.currentTextColor)}" +
-            " box=${boxWidth()} line=${lineWidth().toInt()} band=$band draw=$overlayAdded" +
-            " offset=${offset().toInt()} ms=$sweepMs" +
+            " box=${view.width - view.paddingLeft - view.paddingRight} line=${lineWidth().toInt()}" +
+            " band=$band draw=$overlayAdded offset=${offset().toInt()} ms=$sweepMs" +
             " enabled=$lastEnabled awake=$lastAwake shownByUs=$lastShown why=${hiddenReason()}"
     }
 
@@ -218,7 +217,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
 
     private fun start() {
         if (startedAt == 0L) startedAt = SystemClock.uptimeMillis()
-        line.invalidateSelf()
+        lastOffset = -1f
+        sweep.invalidateSelf()
         if (ticking) return
         ticking = true
         view.postOnAnimation(tick)
@@ -235,7 +235,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             val offset = offset()
             if (offset != lastOffset) {
                 lastOffset = offset
-                line.invalidateSelf()
+                sweep.invalidateSelf()
             }
             view.postOnAnimation(this)
         }
@@ -249,17 +249,18 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             .toLong().coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS)
         paint?.let { if (it.textSize != view.textSize) it.textSize = view.textSize }
         // The view's own line is hidden while ours is drawn: its colour is remembered, and any new
-        // colour the card applies (a theme change) becomes the drawn colour on the next pass.
+        // colour the card applies (a theme change) becomes the sweep's colour on the next pass.
         if (view.currentTextColor != Color.TRANSPARENT) {
             originalColor = view.currentTextColor
             drawColor = view.currentTextColor
             view.setTextColor(Color.TRANSPARENT)
         }
         if (!overlayAdded) {
-            line.setBounds(0, 0, view.width, view.height)
-            view.overlay.add(line)
+            bounds.set(0, 0, view.width, view.height)
+            sweep.setBounds(bounds)
+            view.overlay.add(sweep)
             overlayAdded = true
-            line.invalidateSelf()
+            sweep.invalidateSelf()
         }
     }
 
@@ -267,7 +268,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         if (!overlayAdded) return
         ticking = false
         view.removeCallbacks(tick)
-        view.overlay.remove(line)
+        view.overlay.remove(sweep)
         overlayAdded = false
         originalColor?.let { color ->
             if (view.currentTextColor == Color.TRANSPARENT) view.setTextColor(color)
@@ -283,7 +284,6 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         lastEnabled = false
         lastAwake = false
         lastShown = false
-        lastState = null
     }
 
     /** How far along the line the sweep is, in pixels from its start. */
@@ -309,14 +309,12 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         return view.totalPaddingTop + view.textSize
     }
 
-    private fun boxWidth(): Int = view.width - view.paddingLeft - view.paddingRight
-
     /**
-     * The width the whole line wants, emoji included.
+     * The width the whole line wants, emoji included: what a sweep has to cover.
      *
-     * Measured with the paint rather than read from the layout: the card cuts the line with an
-     * ellipsis, so its layout only reports the cut width and a line that overflowed would look
-     * like it fitted.
+     * Measured with the paint rather than read from the layout, because the card cuts the line
+     * with an ellipsis and its layout only reports the cut width - a line that looked like it
+     * fitted would never be armed.
      */
     private fun lineWidth(): Float {
         val text = view.text ?: return 0f
