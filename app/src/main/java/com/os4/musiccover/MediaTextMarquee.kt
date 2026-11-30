@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * holder reports and the one the lock screen actually draws), and [of] makes sure both ends point
  * at the same controller instead of two of them fighting over the same view.
  */
-internal class MediaTextMarquee private constructor(private val view: TextView, private val name: String) {
+internal class MediaTextMarquee private constructor(val view: TextView, private val name: String) {
     private data class Original(
         val ellipsize: TextUtils.TruncateAt?,
         val selected: Boolean,
