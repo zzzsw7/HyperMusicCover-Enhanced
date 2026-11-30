@@ -21,7 +21,8 @@ internal object InvalidateProbe {
                 if (SystemClock.uptimeMillis() < until) {
                     val view = chain.thisObject as? View
                     if (view != null) {
-                        val key = view.javaClass.simpleName + "#" +
+                        val parent = (view.parent as? View)?.javaClass?.simpleName ?: "-"
+                        val key = view.javaClass.name + " in " + parent + "#" +
                             Integer.toHexString(System.identityHashCode(view)).take(5)
                         counts[key] = (counts[key] ?: 0) + 1
                     }
