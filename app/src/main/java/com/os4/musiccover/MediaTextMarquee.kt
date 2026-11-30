@@ -5,29 +5,35 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.view.View
 import android.widget.TextView
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
- * The two song labels, and the scrolling the "scrolling song information" switch asks for.
+ * A song label that sweeps its own line through a **symmetrically narrowed band**.
  *
- * ## Why the sweep is ours, and why it has a band
+ * ## Why
  *
- * `TextView.setEllipsize(MARQUEE)` lays an over-long line out **from the view's own left edge**, so
+ * `TextView.setEllipsize(MARQUEE)` lays an over-long line out from the view's own left edge, so
  * arming it dragged the card's centred title off centre the moment the screen came on, while the
  * always-on display - where the marquee is paused - still had it centred (user, 2026-11-30: "the
  * song name is not centred with scrolling song info on, screen on").
  *
- * The line is therefore swept through a **symmetrically narrowed band** in the middle of the label
- * (user, 2026-11-30: "let it scroll inside a symmetric, inset band; the direction is fine"). The
- * band is the visible window - the view is clipped to it - and the line travels **left** through
- * it, the direction the native marquee had, so the text never touches the card's own edges. The
- * band's share of the label's box is `debug.musiccover.scroll_band` (0.3–1.0, default 0.62), so
- * the width can be tried on the device without a rebuild.
+ * The line is therefore swept inside a band in the middle of the label (user, 2026-11-30: "let it
+ * scroll inside a symmetric, inset band; the direction is fine"): symmetric paddings move the
+ * line's start to the band's left edge, the view is clipped to the band, and the line travels
+ * **left** through it - the direction the native marquee had - so the text never reaches the
+ * card's own edges. The band's share of the label's box is `debug.musiccover.scroll_band`
+ * (0.3-1.0, default 0.62), so its width can be tried on the device without a rebuild.
  *
  * A line that fits its box is left exactly as the card laid it out: centred where the card centres
- * it, cut with an ellipsis, no band and no sweep.
+ * it, cut with an ellipsis, no band and no sweep. The same goes for a paused card (screen off,
+ * always-on display): it gets the card's own presentation back.
+ *
+ * One instance per text view: the card keeps more than one copy of its labels (the one a card
+ * holder reports and the one the lock screen actually draws), and [of] makes sure both ends point
+ * at the same controller instead of two of them fighting over the same view.
  */
-internal class MediaTextMarquee(val view: TextView, private val name: String) {
+internal class MediaTextMarquee private constructor(private val view: TextView, private val name: String) {
     private data class Original(
         val ellipsize: TextUtils.TruncateAt?,
         val selected: Boolean,
@@ -35,26 +41,36 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
         val horizontal: Boolean,
         val maxLines: Int,
         val maxHeight: Int,
+        val paddingLeft: Int,
+        val paddingRight: Int,
     )
 
-    private companion object {
+    /** One controller per label, whichever copy of the card asked for it. */
+    companion object {
+        private val instances = WeakHashMap<TextView, MediaTextMarquee>()
+
+        fun of(view: TextView, name: String): MediaTextMarquee =
+            instances.getOrPut(view) { MediaTextMarquee(view, name) }
+
+        fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
+
         /** The band's default share of the label's box; symmetric insets of half of the rest. */
-        const val BAND = 0.62f
+        private const val BAND = 0.62f
         /** How long the line rests at either end of a sweep. */
-        const val HOLD_MS = 1500L
+        private const val HOLD_MS = 1500L
         /** A sweep runs at about this many dp a second. */
-        const val SPEED_DP = 42f
-        const val MIN_SWEEP_MS = 1400L
-        const val MAX_SWEEP_MS = 9000L
-        const val PROP = "debug.musiccover.scroll_band"
+        private const val SPEED_DP = 42f
+        private const val MIN_SWEEP_MS = 1400L
+        private const val MAX_SWEEP_MS = 9000L
+        private const val PROP = "debug.musiccover.scroll_band"
     }
 
     private var original: Original? = null
-    private var scrolling = false
+    private var sweeping = false
     private var clipped = false
     private val band = Rect()
     private val current = Rect()
-    /** How far the line has to travel for its tail to reach the band's right edge. */
+    /** How far the line travels for its tail to reach the band's right edge. */
     private var travel = 0f
     private var sweepMs = 0L
     private var startedAt = 0L
@@ -69,7 +85,7 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!scrolling) return
+            if (!sweeping) return
             applyFrame()
             view.postOnAnimation(this)
         }
@@ -83,45 +99,40 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
         }
         if (original == null) {
             original = Original(view.ellipsize, view.isSelected, view.marqueeRepeatLimit,
-                view.isHorizontallyScrollable, view.maxLines, view.maxHeight)
+                view.isHorizontallyScrollable, view.maxLines, view.maxHeight,
+                view.paddingLeft, view.paddingRight)
         }
-        val box = box()
+        val saved = original ?: return
+        val box = view.width - saved.paddingLeft - saved.paddingRight
         if (box <= 0 || view.height <= 0) {
-            // Not measured yet: leave the card's own presentation alone until it is.
             stop()
-            cardLayout()
+            cardLayout(saved)
             return
         }
         val width = lineWidth()
         val bandWidth = (box * bandShare()).roundToInt().coerceAtLeast(1)
-        if (width <= box || bandWidth >= box || bandWidth <= 0) {
-            // Nothing to sweep: the card's centring, its ellipsis and its own scroll state win.
+        if (width <= box || bandWidth >= box) {
+            // Nothing to sweep: the card's own presentation (centred, ellipsised) wins.
             stop()
-            cardLayout()
+            cardLayout(saved)
             return
         }
-        // Laid out in full and clipped by the band, so the card keeps its centring while the line
-        // has somewhere to travel.
-        scrollingLayout()
-        travel = (width - bandWidth).coerceAtLeast(1f)
-        sweepMs = (travel / (SPEED_DP * view.resources.displayMetrics.density) * 1000f)
-            .toLong().coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS)
-        setBand(bandWidth)
         val text = view.text?.toString()
         if (text != lastText) {
             // A new line starts its sweep from the beginning rather than from wherever the old one
             // happened to be.
             lastText = text
             startedAt = 0L
+            if (view.scrollX != 0) view.scrollTo(0, 0)
         }
         if (!running) {
-            // Paused (screen off / always-on display): show what the card itself would show, which
-            // is the centred line the user knows from the switch being off.
+            // Paused (screen off, always-on display): what the card itself would show.
             stop()
-            cardLayout()
+            cardLayout(saved)
             return
         }
-        if (!scrolling) start()
+        arm(box, bandWidth, width)
+        if (!sweeping) start()
     }
 
     fun describe(): String {
@@ -131,12 +142,12 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
             " w=${view.width} h=${view.height} at=${at[0]},${at[1]}" +
             " pad=${view.paddingLeft},${view.paddingRight} gravity=${view.gravity}" +
             " shown=${view.isShown} alpha=${view.alpha} ell=${view.ellipsize} sel=${view.isSelected}" +
-            " box=${box()} line=${lineWidth().toInt()} band=${band.width()}" +
-            " scroll=$scrolling x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}" +
+            " box=${boxOf()} line=${lineWidth().toInt()} band=${band.width()}" +
+            " sweep=$sweeping x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}" +
             " enabled=$lastEnabled awake=$lastAwake shownByUs=$lastShown why=${hiddenReason()}"
     }
 
-    /** Why [MediaTextMarquee] thinks the label may not draw, for `op mediastate`. */
+    /** Why the label may not draw, for `op mediastate`. */
     private fun hiddenReason(): String {
         if (!view.isAttachedToWindow) return "detached"
         if (!view.isShown) return "not-shown visibility=${view.visibility}"
@@ -157,7 +168,7 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
     }
 
     private fun start() {
-        scrolling = true
+        sweeping = true
         if (startedAt == 0L) startedAt = SystemClock.uptimeMillis()
         lastX = Int.MIN_VALUE
         applyFrame()
@@ -165,8 +176,8 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
     }
 
     private fun stop() {
-        if (scrolling) {
-            scrolling = false
+        if (sweeping) {
+            sweeping = false
             view.removeCallbacks(tick)
         }
         if (clipped) {
@@ -175,6 +186,24 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
         }
         if (view.scrollX != 0) view.scrollTo(0, 0)
         lastX = 0
+    }
+
+    /** Arm the band: symmetric paddings put the line's start at the band's left edge. */
+    private fun arm(box: Int, bandWidth: Int, width: Float) {
+        val inset = (box - bandWidth) / 2
+        if (view.paddingLeft != inset || view.paddingRight != inset) {
+            view.setPadding(inset, view.paddingTop, inset, view.paddingBottom)
+        }
+        band.set(inset, 0, inset + bandWidth, view.height)
+        clipped = true
+        if (!view.getClipBounds(current) || current != band) view.clipBounds = band
+        if (view.maxLines != 1) view.maxLines = 1
+        if (!view.isHorizontallyScrollable) view.setHorizontallyScrolling(true)
+        if (view.ellipsize != null) view.ellipsize = null
+        if (view.isSelected) view.isSelected = false
+        travel = (width - bandWidth).coerceAtLeast(1f)
+        sweepMs = (travel / (SPEED_DP * view.resources.displayMetrics.density) * 1000f)
+            .toLong().coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS)
     }
 
     /** 0 while the line rests at the start, 1 while it rests at the end. */
@@ -198,17 +227,11 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
         }
     }
 
-    private fun setBand(width: Int) {
-        val box = box()
-        if (box <= 0) return
-        val left = view.paddingLeft + (box - width) / 2
-        band.set(left, 0, left + width, view.height)
-        clipped = true
-        if (!view.getClipBounds(current) || current != band) view.clipBounds = band
+    /** The label's own content box as the card laid it out (paddings before the band). */
+    private fun boxOf(): Int {
+        val saved = original ?: return view.width
+        return view.width - saved.paddingLeft - saved.paddingRight
     }
-
-    /** The label's own content width: what the card centred the line in. */
-    private fun box(): Int = view.width - view.paddingLeft - view.paddingRight
 
     /**
      * The width the whole line wants, emoji included: what a sweep has to cover.
@@ -228,17 +251,11 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
         return maxOf(measured, laid)
     }
 
-    /** Arm the scrolling presentation: one unwrapped line, nothing elided, nothing selected. */
-    private fun scrollingLayout() {
-        if (view.maxLines != 1) view.maxLines = 1
-        if (!view.isHorizontallyScrollable) view.setHorizontallyScrolling(true)
-        if (view.ellipsize != null) view.ellipsize = null
-        if (view.isSelected) view.isSelected = false
-    }
-
     /** Put the card's own presentation back, but stay ready to sweep again. */
-    private fun cardLayout() {
-        val saved = original ?: return
+    private fun cardLayout(saved: Original) {
+        if (view.paddingLeft != saved.paddingLeft || view.paddingRight != saved.paddingRight) {
+            view.setPadding(saved.paddingLeft, view.paddingTop, saved.paddingRight, view.paddingBottom)
+        }
         if (view.isSelected != saved.selected) view.isSelected = saved.selected
         if (view.ellipsize != saved.ellipsize) view.ellipsize = saved.ellipsize
         if (view.marqueeRepeatLimit != saved.repeatLimit) view.marqueeRepeatLimit = saved.repeatLimit
@@ -254,11 +271,14 @@ internal class MediaTextMarquee(val view: TextView, private val name: String) {
     fun restore() {
         val saved = original ?: return
         original = null
-        scrolling = false
+        sweeping = false
         clipped = false
         view.removeCallbacks(tick)
         view.clipBounds = null
         view.scrollTo(0, 0)
+        if (view.paddingLeft != saved.paddingLeft || view.paddingRight != saved.paddingRight) {
+            view.setPadding(saved.paddingLeft, view.paddingTop, saved.paddingRight, view.paddingBottom)
+        }
         lastX = 0
         lastText = null
         startedAt = 0L

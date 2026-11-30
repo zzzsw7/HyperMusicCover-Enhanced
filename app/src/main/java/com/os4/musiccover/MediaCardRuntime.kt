@@ -34,6 +34,8 @@ import java.util.concurrent.Executors
 object MediaCardRuntime {
     private const val NOTIFICATION = "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaViewControllerImpl"
     private const val ISLAND = "com.android.systemui.statusbar.notification.mediaisland.MiuiIslandMediaViewBinderImpl"
+    /** The header a notification-style media card lays out; it owns its own copies of the labels. */
+    private const val MEDIA_HEADER = "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaHeaderView"
     /** The MIX Flip outer screen's lock screen card: its own holder, not the inner card's controller. */
     private const val FLIP = "com.android.notification.tinypanel.FlipMediaRowHolder"
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +45,8 @@ object MediaCardRuntime {
     private var values = MediaCardConfig.parse(null)
     private var revision = 0L
     private val states = WeakHashMap<Any, MutableList<CardState>>()
+    /** Labels the media card's own header laid out, so each gets one controller and one pass a frame. */
+    private val headerLabels = WeakHashMap<TextView, Boolean>()
     private val layouts = java.util.Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
     private var applying = false
     private var hasOverrides = false
@@ -196,6 +200,22 @@ object MediaCardRuntime {
             } }
         }
         installFlip(loader)
+        // The lock screen card keeps its own copies of the two labels: the views a holder reports
+        // are not always the ones drawn (2026-11-30, verified with the draw probe). Whichever text
+        // view the card's header lays out is taken over here, so the switch reaches what is on
+        // screen whatever instance the card is using.
+        val header = runCatching { Xp.findClass(MEDIA_HEADER, loader) }.getOrNull()
+        if (header == null) Xp.w("Media card: no $MEDIA_HEADER")
+        else for (method in listOf("onLayout", "onFinishInflate", "onAttachedToWindow")) {
+            if (header.declaredMethods.none { it.name == method }) continue
+            runCatching { Xp.hookAll(header, method) { chain ->
+                val result = chain.proceed()
+                (chain.thisObject as? View)?.let { view ->
+                    main.post { safely("header labels") { attachHeaderLabels(view) } }
+                }
+                result
+            } }.onFailure { Xp.w("Media card: header hook $method failed: $it") }
+        }
         ScrollProbe.install()
         Xp.log("Media card customization hooks installed")
     }
@@ -255,6 +275,37 @@ object MediaCardRuntime {
         @JvmField val action3 = field(row, "mAction3")
     }
 
+    /**
+     * Give every label the card's header lays out its own controller and a pass per frame.
+     *
+     * The header is the view that really draws the lock screen card's title and artist, and it
+     * keeps its own copies of them - the ones a card holder reports can be a different, hidden
+     * pair. A controller is only ever made once per text view, so a label that is both reported by
+     * a holder and laid out by the header is driven once, not twice.
+     */
+    private fun attachHeaderLabels(root: View) {
+        val labels = ArrayList<TextView>()
+        fun walk(view: View) {
+            if (view is TextView && !view.text.isNullOrEmpty()) labels.add(view)
+            if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
+        }
+        walk(root)
+        for ((index, label) in labels.withIndex()) {
+            if (headerLabels.put(label, true) != null) continue
+            val marquee = MediaTextMarquee.of(label, "header$index")
+            label.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val awake = !sleeping && Main.screenOnCached()
+                    val enabled = on("notification", "scrollText")
+                    val shown = label.isShown && label.alpha > .01f
+                    marquee.note(enabled, awake, shown)
+                    marquee.update(enabled, awake && shown)
+                    return true
+                }
+            })
+        }
+    }
+
     private fun bind(owner: Any, scope: String, data: Any?) {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post { bind(owner, scope, data) }; return }
         val holders = listOfNotNull(field(owner, "holder"), if (scope == "island") field(owner, "dummyHolder") else null).distinct()
@@ -308,7 +359,8 @@ object MediaCardRuntime {
 
     @JvmStatic fun describe(): String = states.values.flatten().joinToString("\n") {
         "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()} scroll=[${it.scrollReport()}]"
-    } + "\nsleeping=$sleeping screenOn=${Main.screenOnCached()} overrides=$hasOverrides states=${states.size}"
+    } + "\nsleeping=$sleeping screenOn=${Main.screenOnCached()} overrides=$hasOverrides states=${states.size}" +
+        "\nlabels=[${MediaTextMarquee.describeAll()}]"
 
     private fun configureLayout(owner: Any) {
         val layout = field(owner, "normalLayout") ?: return
@@ -355,7 +407,7 @@ object MediaCardRuntime {
         private val hidden = WeakHashMap<View, Int>()
         private val textColors = WeakHashMap<TextView, ColorStateList>()
         private val scrollingText = listOf("titleText", "artistText").mapNotNull {
-            (field(holder, it) as? TextView)?.let { view -> MediaTextMarquee(view, it) }
+            (field(holder, it) as? TextView)?.let { view -> MediaTextMarquee.of(view, it) }
         }
         private val imageColors = WeakHashMap<ImageView, ColorStateList?>()
         private var seekColors: Array<ColorStateList?>? = null
