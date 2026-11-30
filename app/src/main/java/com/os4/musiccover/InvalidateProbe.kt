@@ -50,11 +50,15 @@ internal object InvalidateProbe {
         if (armedAt == 0L) return "not armed"
         val elapsed = (SystemClock.uptimeMillis() - armedAt).coerceAtLeast(1L)
         val total = counts.values.sum()
-        val top = counts.entries.sortedByDescending { it.value }.take(10)
-            .joinToString("\n  ") { "${it.key}=${it.value}" }
-        val stacksOfTop = counts.entries.sortedByDescending { it.value }.take(2)
-            .joinToString("\n") { "${it.key}:\n${stacks[it.key] ?: "    (no stack)"}" }
-        return "MCInval: ${total} invalidations in ${elapsed}ms " +
-            "(${"%.1f".format(total * 1000f / elapsed)}/s):\n  $top\n$stacksOfTop"
+        val top = counts.entries.sortedByDescending { it.value }.take(6)
+            .joinToString(" | ") { "${it.key}=${it.value}" }
+        val stacksOfTop = counts.entries.sortedByDescending { it.value }.take(1)
+            .joinToString("") { "${it.key} <= ${stacks[it.key] ?: "(no stack)"}" }
+        val text = "MCInval: ${total} in ${elapsed}ms (" +
+            "%.1f".format(total * 1000f / elapsed) + "/s): $top ; STACK $stacksOfTop"
+        // A broadcast result is truncated at the first line break, so the whole thing also goes to
+        // the log, where it can be read in one piece.
+        Xp.log(text)
+        return text
     }
 }
