@@ -83,10 +83,11 @@ jobs:
           SIGNING_STORE_PASSWORD: android
           SIGNING_KEY_ALIAS: androiddebugkey
           SIGNING_KEY_PASSWORD: android
-          MC_CODE: ${{ github.run_number }}
         run: |
-          # 版本号跟着本仓库的 run_number 走；release 正文里写同一个值，
-          # app 的更新检查优先读它（见 UpdateApi.parseRelease）。
+          # 版本号用"epoch 分钟"，不用 run_number：run_number 是**每个 workflow 各自**的计数，
+          # 发布 workflow 跑的次数远少于构建 workflow，用它会让发布的版本号比装着的构建还小，
+          # 更新检查就永远看不见这次发布。epoch 分钟在两个 workflow 之间是同一条单调线。
+          MC_CODE=$(($(date +%s) / 60))
           CODE=$((10101400 + MC_CODE))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           chmod +x gradlew

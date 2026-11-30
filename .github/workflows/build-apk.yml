@@ -58,8 +58,10 @@ jobs:
           SIGNING_STORE_PASSWORD: android
           SIGNING_KEY_ALIAS: androiddebugkey
           SIGNING_KEY_PASSWORD: android
-          MC_CODE: ${{ github.run_number }}
         run: |
+          # 和 release-upstream 用同一条单调版本线（epoch 分钟），任何一次构建/发布都能和
+          # 另一次比较出先后；run_number 是每个 workflow 各自的计数，不能拿来跨 workflow 比。
+          MC_CODE=$(($(date +%s) / 60))
           chmod +x gradlew
           # The fork's builds have to outrank the official line in versionCode: the updater falls
           # back to comparing versionCode whenever the version names do not parse ("en.NNN" does
