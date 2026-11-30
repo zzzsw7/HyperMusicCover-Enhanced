@@ -435,6 +435,9 @@ public class Main extends XposedModule {
      */
     static final float DEFAULT_CLOCK_SIZE = 0.09f;
     static volatile float sClockSize = DEFAULT_CLOCK_SIZE;
+    static volatile boolean sClockBesideDate;
+    /** The MIX Flip's outer screen: its clock beside the date, the status after it, the face icon at the left. */
+    static volatile boolean sFlipStatus = true, sFlipFaceLeft = true, sFlipHingeArt;
     static volatile boolean sHidePlayerBackground;
     static volatile boolean sCoverOnTap;
 
@@ -589,6 +592,8 @@ public class Main extends XposedModule {
      * would read as a glitch rather than as a setting.
      */
     private static volatile boolean sHideFp;
+    /** The lock island: a pill round the front camera with a padlock that opens on unlock. */
+    static volatile boolean sLockIsland;
     /**
      * Take the print away, touch window and all, once a face has unlocked and HyperOS keeps the
      * lock screen up for a swipe - the way ColorOS does it. Its spot then takes touches like the
@@ -947,6 +952,7 @@ public class Main extends XposedModule {
         try {
             Xp.hookAll(owner, method, chain -> {
                 LockLyrics.lockScreenLeaving(tag);
+                UnlockIsland.leave();
                 main().post(kickLyrics);
                 main().postDelayed(kickLyrics, 160L);
                 return chain.proceed();
@@ -1218,6 +1224,7 @@ public class Main extends XposedModule {
             Class<?> ks = Xp.findClass("com.android.systemui.keyguard.KeyguardService$2", cl);
             Xp.hookAll(ks, "onStartedGoingToSleep", chain -> {
                 main().post(() -> MiniPlayerRuntime.prepareForSleep());
+                main().post(UnlockIsland::sleep);
                 Object result = chain.proceed();
                 main().post(new Runnable() {
                     @Override
@@ -1249,6 +1256,7 @@ public class Main extends XposedModule {
                     "startKeyguardExitAnimationByInteractiveOrFullAODUnlockAnimation", "inj");
             Xp.hookAll(ks, "onStartedWakingUp", chain -> {
                 ClockCollapse.noteWaking();
+                main().post(UnlockIsland::wake);
                 main().post(new Runnable() {
                     @Override
                     public void run() {
@@ -2123,6 +2131,7 @@ public class Main extends XposedModule {
                     + "\nhideplayerbackground=" + (sHidePlayerBackground ? 1 : 0)
                     + "\ncoverontap=" + (sCoverOnTap ? 1 : 0)
                     + "\nhidefp=" + (sHideFp ? 1 : 0)
+                    + "\nlockisland=" + (sLockIsland ? 1 : 0)
                     + "\nfodface=" + (sFodFace ? 1 : 0)
                     + "\ncoverflip=" + (sCoverFlip ? 1 : 0)
                     + "\nglowdrift=" + (sGlowDrift ? 1 : 0)
@@ -2130,6 +2139,10 @@ public class Main extends XposedModule {
                     // aodsmall and lyrics are not written: both are fixed on, and loadState does
                     // not read them. lyrichidden still is - the two-finger tap is the one way the
                     // lock screen can be asked for the cover instead, and it has to survive.
+                    + "\nclockbesidedate=" + (sClockBesideDate ? 1 : 0)
+                    + "\nflipstatus=" + (sFlipStatus ? 1 : 0)
+                    + "\nflipfaceleft=" + (sFlipFaceLeft ? 1 : 0)
+                    + "\nfliphingeart=" + (sFlipHingeArt ? 1 : 0)
                     + "\ncolon=" + (HyperTweaks.sForceColon ? 1 : 0)
                     + "\nseekglow=" + (HyperTweaks.sBarGlow ? 1 : 0)
                     + "\nlyrickeep=" + (LockLyrics.sKeepOn ? 1 : 0)
@@ -2175,6 +2188,7 @@ public class Main extends XposedModule {
                     // 0 left, 1 centre, 2 right, and left when the key is absent: a file from
                     // before this setting is one where the lyrics always sat left.
                     + "\nlyricalign=" + LockLyrics.sAlign
+                    + "\nlyrictranslationsize=" + LockLyrics.sStyle.translationSizeSp
                     // The band's five values are fixed now and are not written; see LyricStyle.
                     // Not a setting - whether the last lookup got its lyric from the session.
                     // Kept across restarts so the settings page does not accuse a working
@@ -2268,6 +2282,10 @@ public class Main extends XposedModule {
                         // clockref and clockreference are not read: the size is a share of
                         // the screen now, see ClockCollapse.sizeUnit.
                         else if ("clocksize".equals(k)) setClockSize(Float.parseFloat(v));
+                        else if ("clockbesidedate".equals(k)) sClockBesideDate = "1".equals(v);
+                        else if ("flipstatus".equals(k)) sFlipStatus = "1".equals(v);
+                        else if ("flipfaceleft".equals(k)) sFlipFaceLeft = "1".equals(v);
+                        else if ("fliphingeart".equals(k)) sFlipHingeArt = "1".equals(v);
                         // clockoff, glass and spring are not read: the clock's offset, the glass
                         // clock's end and the transition's spring are all fixed. Each is still
                         // reachable from its own op, for the session.
@@ -2284,6 +2302,7 @@ public class Main extends XposedModule {
                         else if ("hideplayerbackground".equals(k)) sHidePlayerBackground = "1".equals(v);
                         else if ("coverontap".equals(k)) sCoverOnTap = "1".equals(v);
                         else if ("hidefp".equals(k)) sHideFp = "1".equals(v);
+                        else if ("lockisland".equals(k)) sLockIsland = "1".equals(v);
                         else if ("fodface".equals(k)) sFodFace = "1".equals(v);
                         else if ("coverflip".equals(k)) sCoverFlip = "1".equals(v);
                         else if ("glowdrift".equals(k)) sGlowDrift = "1".equals(v);
@@ -2335,6 +2354,8 @@ public class Main extends XposedModule {
                         else if ("lyricgroups".equals(k)) LockLyrics.sRapidGroups = "1".equals(v);
                         // Clamped in the setter; absent or unreadable means left, see saveState.
                         else if ("lyricalign".equals(k)) LockLyrics.setAlign(Integer.parseInt(v));
+                        else if ("lyrictranslationsize".equals(k))
+                            LockLyrics.setStyle(LyricStyle.TRANSLATION_SIZE, Float.parseFloat(v));
                         // The dp lyricoff and lyricgap from before the shares are dropped: what
                         // they meant depends on the room, which is not known here. lyricfill,
                         // lyricpos, lyricside, lyricsize and lyricweight are dropped with them:
@@ -2401,6 +2422,9 @@ public class Main extends XposedModule {
                 if (!ProbeGuard.admit(this, i)) return;
                 String op = i.getStringExtra("op");
                 if (op == null) op = "info";
+                // The rear screen's launcher hosts HyperRear's card: it may only ask for the feed.
+                String sender = getSentFromPackage();
+                if (ExtensionSpectrum.REAR_HOST.equals(sender) && !"extspectrum".equals(op)) return;
                 Xp.d(TAG + "recv op=" + op + ("lyrictrcfg".equals(op)
                         || "spicylyricscfg".equals(op)
                         ? " extras=[credentials redacted]" : " extras=" + i.getExtras()));
@@ -3068,6 +3092,11 @@ public class Main extends XposedModule {
                         saveState();
                         Xp.log(TAG + "hide fingerprint " + (sHideFp ? "on" : "off"));
                         applyHideFp();
+                    } else if ("lockisland".equals(op)) {
+                        sLockIsland = i.getBooleanExtra("on", !sLockIsland);
+                        saveState();
+                        Xp.log(TAG + "lock island " + (sLockIsland ? "on" : "off"));
+                        UnlockIsland.apply();
                     } else if ("fodface".equals(op)) {
                         sFodFace = i.getBooleanExtra("on", !sFodFace);
                         saveState();
@@ -3184,6 +3213,20 @@ public class Main extends XposedModule {
                         setClockSize(i.getFloatExtra("v", 1f));
                         saveState();
                         ClockCollapse.refresh();
+                    } else if ("flip".equals(op)) {
+                        boolean on = i.getBooleanExtra("on", true);
+                        String what = i.getStringExtra("what");
+                        if ("status".equals(what)) sFlipStatus = on;
+                        else if ("faceleft".equals(what)) sFlipFaceLeft = on;
+                        else if ("hingeart".equals(what)) sFlipHingeArt = on;
+                        saveState();
+                        TinyTemplate.sync();
+                        CoverCardLayer.refresh();
+                    } else if ("clockbesidedate".equals(op)) {
+                        sClockBesideDate = i.getBooleanExtra("on", false);
+                        saveState();
+                        CoverBackdrop.syncClock();
+                        ClockCollapse.refresh();
                     } else if ("clockoffset".equals(op)) {
                         setClockOffsetDp(i.getFloatExtra("v", 0f));
                         saveState();
@@ -3263,7 +3306,7 @@ public class Main extends XposedModule {
                         else MediaCardRuntime.set(i.getStringExtra("key"), i.getIntExtra("v", 0));
                         saveState();
                     } else if ("extspectrum".equals(op)) {
-                        ExtensionSpectrum.handle(c, i);
+                        ExtensionSpectrum.handle(c, i, sender);
                     } else if ("canvasframe".equals(op)) {
                         setResultExtras(CanvasHostBridge.frame(c, i));
                     } else if ("islandwavestate".equals(op)) {
@@ -3301,6 +3344,10 @@ public class Main extends XposedModule {
                         out.putFloat("clock", sClockHeightDp);
                         out.putFloat("clocksize", effectiveClockSize());
                         out.putFloat("clockoff", sClockOffsetDp);
+                        out.putBoolean("clockbesidedate", sClockBesideDate);
+                        out.putBoolean("flipstatus", sFlipStatus);
+                        out.putBoolean("flipfaceleft", sFlipFaceLeft);
+                        out.putBoolean("fliphingeart", sFlipHingeArt);
                         out.putFloat("glass", sGlassEnd);
                         out.putFloat("spring", sClockResponse);
                         out.putBoolean("card", sCardShowing);
@@ -3319,6 +3366,7 @@ public class Main extends XposedModule {
                         out.putInt("fsmode2", sFadeMode);
                         out.putBoolean("vcfade", sVideoFade);
                         out.putBoolean("hidefp", sHideFp);
+                        out.putBoolean("lockisland", sLockIsland);
                         out.putBoolean("fodface", sFodFace);
                         out.putBoolean("coverflip", sCoverFlip);
                         out.putBoolean("glowdrift", sGlowDrift);
@@ -3387,6 +3435,7 @@ public class Main extends XposedModule {
                         out.putFloat("lyricpos", LockLyrics.sStyle.pos);
                         out.putFloat("lyricside", LockLyrics.sStyle.sideDp);
                         out.putFloat("lyricsize", LockLyrics.sStyle.sizeSp);
+                        out.putFloat("lyrictranslationsize", LockLyrics.sStyle.translationSizeSp);
                         out.putInt("lyricweight", LockLyrics.sStyle.weight);
                         // Whether anything has actually written a lyric to a session, which is
                         // what tells a working provider module from a merely installed one.
@@ -3539,7 +3588,7 @@ public class Main extends XposedModule {
         // The app, the wallpaper process (its hello and first-frame signals) and 高德 (its map).
         ProbeGuard.register(ctx, new IntentFilter(ACTION), TAG, Probe::new,
                 BuildConfig.APPLICATION_ID, "com.miui.miwallpaper", AmapNavScene.PKG,
-                ExtensionSpectrum.PKG);
+                ExtensionSpectrum.PKG, ExtensionSpectrum.REAR_HOST);
         registerSecretCode(ctx);
         Xp.log(TAG + "receiver registered for " + ACTION);
         // A SystemUI that starts mid-navigation missed 高德's init; there is a receiver now.
@@ -3603,6 +3652,7 @@ public class Main extends XposedModule {
                     applyGlassBrightness();
                 } else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                     sScreenOn = false;
+                    main().post(CornerCamera::reset);
                     sAodGrey = Float.NaN;
                     // Held into a doze, the screen wake lock would pull the phone back out of it.
                     if (sKeepAwakeView != null) keepAwake(false);
@@ -3612,6 +3662,8 @@ public class Main extends XposedModule {
                 }
                 CoverBackdrop.refreshVisibility();
                 if (Intent.ACTION_USER_PRESENT.equals(a)) {
+                    // The exit hooks do not fire on a face unlock here (MIX Flip, 2026-11-30).
+                    UnlockIsland.leave();
                     CoverMorphLayer.cancel();
                     CoverCardLayer.hideNow();
                 }
@@ -6098,8 +6150,61 @@ public class Main extends XposedModule {
             return Float.MAX_VALUE;
         }
         float out = Float.isNaN(top) || top <= requested ? requested : top;
+        out = justClear(out);
         ClockMove.noteRoom(requested, top, out);
         return out;
+    }
+
+    /**
+     * The y that moves the clock only as far as the rows need. all_in_one centres the clock in the
+     * room left above them (KeyguardClockNotifInteractor.calculateClockSqueezeInternal, "Space
+     * Squeeze": up by topRatio share of the rows' reach), so a pile that came nowhere near it
+     * still lifted it ~300px (the user, 2026-11-19). Only while the OEM merely moves the clock: a
+     * reach that squeezes it is left as asked. Any field missing, the y as it was.
+     */
+    private static float justClear(float y) {
+        if (Float.isNaN(y) || y >= Float.MAX_VALUE / 2f) return y;
+        final View v = sContainer;
+        if (v == null) return y;
+        try {
+            Object it = Xp.getObjectField(v, "keyguardClockNotifInteractor");
+            if (it == null) return y;
+            android.graphics.Rect edit = (android.graphics.Rect) Xp.getObjectField(it, "maxEditRect");
+            float margin = ((Number) Xp.getObjectField(it, "clockNotificationMargin")).floatValue();
+            float topR = ((Number) Xp.getObjectField(it, "adaptClockTopRatio")).floatValue();
+            float botR = ((Number) Xp.getObjectField(it, "adaptClockBottomRatio")).floatValue();
+            float maxSpace = ((Number) Xp.getObjectField(it, "maxSpace")).floatValue();
+            Object repo = Xp.getObjectField(it, "repository");
+            float magazine = ((Number) Xp.callMethod(Xp.getObjectField(repo, "magazineHeight"), "getValue")).floatValue();
+            if (edit == null || edit.height() <= 0) return y;
+            float up = topR == 0f && botR == 0f ? 0.46153846f : topR / (topR + botR);
+            float above = edit.height() * topR;
+            float below = maxSpace - above;
+            float reach = Math.max(edit.bottom - y + margin, 0f) + magazine;
+            if (reach > maxSpace || reach <= magazine) return y;
+            // What the OEM would lift for a reach, and what the rows need: only their overlap.
+            // A little more air than the OEM's margin alone, which sat tight on the pile (the user).
+            float need = Math.max(0f, reach - below + JUST_CLEAR_GAP_DP * v.getResources().getDisplayMetrics().density);
+            if (shift(reach, up, above, below) <= need) return y;
+            // shift() is monotonic in the reach: find the one that lifts by exactly what is needed.
+            float lo = magazine, hi = reach;
+            for (int i = 0; i < 24; i++) {
+                float mid = (lo + hi) / 2f;
+                if (shift(mid, up, above, below) < need) lo = mid; else hi = mid;
+            }
+            return edit.bottom + margin - Math.max(hi - magazine, 0f);
+        } catch (Throwable t) {
+            return y;
+        }
+    }
+
+    private static final float JUST_CLEAR_GAP_DP = 12f;
+
+    /** calculateClockSqueezeInternal's Space Squeeze lift for a reach of [f8], as a positive px. */
+    private static float shift(float f8, float up, float above, float below) {
+        float f16 = above - up * f8;
+        if (f16 >= 0f && below - (1f - up) * f8 >= 0f) return up * f8;
+        return f16 >= 0f ? f8 - below : above;
     }
 
     /**
@@ -7074,6 +7179,26 @@ public class Main extends XposedModule {
      * getWidth(): this runs at attach time, before the container has been laid out.
      */
     private static void captureScreenSize(View v) {
+        readScreenSize(v);
+        // A foldable swaps the default display under SystemUI without re-attaching the clock
+        // container, so a size taken while folded (1208x1392 on the MIX Flip) stayed after
+        // unfolding: a small big cover and the AOD wash in a folded-sized corner. The container
+        // is laid out again on that swap, so the size is re-read there.
+        if (sSizeWatched.get() != v) {
+            sSizeWatched = new java.lang.ref.WeakReference<>(v);
+            v.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
+                int w = sScreenW, h = sScreenH;
+                readScreenSize(view);
+                if (w == sScreenW && h == sScreenH) return;
+                Xp.log(TAG + "screen " + w + "x" + h + " -> " + sScreenW + "x" + sScreenH);
+                if (sCoverMode) CoverPush.pushArtAsync(true, false);
+            });
+        }
+    }
+
+    private static java.lang.ref.WeakReference<View> sSizeWatched = new java.lang.ref.WeakReference<>(null);
+
+    private static void readScreenSize(View v) {
         try {
             android.util.DisplayMetrics dm = v.getResources().getDisplayMetrics();
             if (dm.widthPixels > 0 && dm.heightPixels > 0) {
@@ -7157,6 +7282,7 @@ public class Main extends XposedModule {
      */
     private static void enterCoverMode(boolean animate) {
         sCoverMode = true;
+        TinyTemplate.sync();
         if (sCoverOnTap) {
             LockLyrics.setPlayerChosen(true);
             CanvasHostBridge.suspendForBackdrop();
@@ -7175,7 +7301,8 @@ public class Main extends XposedModule {
         // Start the card where the OEM has it when animating, so the thumbnail fades out across
         // the clock's own frames instead of blinking away before the clock has begun to move.
         // Without an animation there is nothing to fade, and the settled look goes on directly.
-        sCardP = animate ? 0f : 1f;
+        boolean compactClock = CoverBackdrop.compactClockResting();
+        sCardP = animate && !compactClock ? 0f : 1f;
         if (effectiveCoverStyle().mode == CoverCardStyle.CARD) {
             CoverCardLayer.attach(CoverPush.coverLayer());
             CoverCardLayer.style(effectiveCoverStyle());
@@ -7187,8 +7314,8 @@ public class Main extends XposedModule {
         // the same blink with the direction reversed. wantsAttached() rather than wantsShown()
         // because nothing is on screen yet - it answers "will the lyrics be up", which is the
         // question this state is about.
-        sLyricUp = sMcArtInLyrics && LockLyrics.wantsAttached()
-                || LockLyrics.compactWithoutLyrics();
+        sLyricUp = !LockLyrics.foldedArtwork() && (sMcArtInLyrics && LockLyrics.wantsAttached()
+                || LockLyrics.compactWithoutLyrics());
         sLyricArtP = sLyricArtTo = sLyricUp ? 1f : 0f;
         sLyricArtV = 0f;
         sLyricArtAt = 0L;
@@ -7196,7 +7323,7 @@ public class Main extends XposedModule {
         // The response is the slider's, read when the transition starts and nowhere else, which
         // is what makes a change land on the next transition and never mid-flight. The cut-out
         // goes with it; both are LockHold's, shared with the immersive pages.
-        if (!coverOnTapResting())
+        if (!coverOnTapResting() && !compactClock)
             LockHold.take(LockHold.Owner.COVER, animate, "cover");
         CanvasHostBridge.sceneChanged();
         // An immersive page closing in the same tap fades out onto this cover, not ahead of it.
@@ -7222,6 +7349,7 @@ public class Main extends XposedModule {
     private static void exitCoverMode(boolean animate) {
         CoverCardLayer.leaving();
         sCoverMode = false;
+        TinyTemplate.sync();
         LockLyrics.setPlayerChosen(false);
         // Hand the clock to Canvas before releasing the cover, avoiding an OEM exit and re-entry.
         CanvasHostBridge.sceneChanged();
@@ -7833,20 +7961,23 @@ public class Main extends XposedModule {
         // Flying in, the card's place is under the clock as it will be, not as it is: placed under
         // the collapsing clock, a tall face held the flying cover small under it and let it grow
         // only as fast as the clock shrank - a second, slower animation after the flight.
+        float clockBottom = ClockCollapse.contentBottomFor(layer) - xy[1];
         CoverCardStyle.Rect r = entering ? null : effectiveCoverStyle().place(layer.getWidth(), layer.getHeight(),
                 layer.getResources().getDisplayMetrics().density,
-                ClockCollapse.contentBottomFor(layer) - xy[1],
+                clockBottom,
                 ClockCollapse.unzoomY(layer, mediaTop) - xy[1], aspect);
         // Start the morph even when the old native clock has not made room for the cover yet:
         // entering from the player, the full clock is still up and a tall face leaves no room,
         // so the cover's own clock pose is what the card is placed under. Asked only for
         // native-size (non-square) art, a square cover had no target and no morph at all.
         if (r == null && sScreenOn) {
+            clockBottom = ClockCollapse.compactContentBottomFor(layer, aspect) - xy[1];
             r = effectiveCoverStyle().place(layer.getWidth(), layer.getHeight(),
                     layer.getResources().getDisplayMetrics().density,
-                    ClockCollapse.compactContentBottomFor(layer, aspect) - xy[1],
+                    clockBottom,
                     ClockCollapse.unzoomY(layer, mediaTop) - xy[1], aspect);
         }
+        r = CoverCardLayer.foldTarget(layer, r, clockBottom, aspect);
         return r == null ? null : CoverMorphMotion.cardBox(xy[0] + r.x,
                 xy[1] + r.y, r.side, CoverCardLayer.renderedScale(layer),
                 aspect);
@@ -8815,11 +8946,12 @@ public class Main extends XposedModule {
         boolean fullScreenLyrics = onKeyguard && !sCardForced && sCoverMode
                 && !coverMorphCardMode() && !CanvasHostBridge.active()
                 && LockLyrics.sEnabled && LockLyrics.hasLyrics() && !LockLyrics.playerChosen();
-        float exc = stepLyricArt(!fullScreenLyrics
+        boolean foldedLyrics = onKeyguard && LockLyrics.foldedArtwork();
+        float exc = stepLyricArt(!fullScreenLyrics && !foldedLyrics
                 && (sMcArtInLyrics || LockLyrics.compactWithoutLyrics()) && sLyricUp);
         // Slide both text lines into the thumbnail's freed space as the artwork leaves.
         // Full-screen lyrics always hide it, by the same spring: switched, the title jumped there.
-        float hideP = fullScreenLyrics || sMcHideArt ? p * (1f - exc) : 0f;
+        float hideP = fullScreenLyrics || foldedLyrics || sMcHideArt ? p * (1f - exc) : 0f;
         View art = sCardArt;
         if (art != null) {
             // INVISIBLE at the far end, not GONE: the constraints around it are the card's
@@ -9990,6 +10122,8 @@ public class Main extends XposedModule {
 
     static void notificationListArtwork(boolean open, int count, boolean settled) {
         rememberNotificationArtwork();
+        // The lyrics page has no big cover to make compact: its lines go instead.
+        LockLyrics.setUnderList(open && count > 1);
         if (sAodArtworkPolicy.wakePending()) {
             if (!sScreenOn || !sAodArtworkPolicy.finishWake(settled)) return;
             boolean compact = NotificationArtworkPolicy.compact(LockLyrics.notificationCompact(),
@@ -10104,7 +10238,11 @@ public class Main extends XposedModule {
      */
     private static void enterFromTapNow(String why) {
         // Guarded on the two questions onMediaUpdate asks before it does anything.
-        int to = (LockLyrics.willAttachOnEntry() || LockLyrics.compactWithoutLyricsOnEntry())
+        // Over an open list the cover comes in compact: the artwork flew to the big cover first,
+        // then jumped to the card's thumbnail as the list read compact (filmed 2026-11-18).
+        boolean listCompact = sAuto && LockIslands.INSTANCE.notificationArtworkExpanded();
+        if (listCompact) LockLyrics.setNotificationCompact(true);
+        int to = (listCompact || LockLyrics.willAttachOnEntry() || LockLyrics.compactWithoutLyricsOnEntry())
                 ? CoverMorphRoute.LYRICS : CoverMorphRoute.COVER;
         if (sAuto && sCardShowing && MiniPlayerRuntime.prepareSceneEntry()) {
             beginMiniMorph(true, to == CoverMorphRoute.COVER);
@@ -11384,6 +11522,7 @@ public class Main extends XposedModule {
     }
 
     static void openLyricsFromButton() {
+        if (LockLyrics.foldedArtwork()) return;
         if (sCoverMode && LockLyrics.sEnabled && LockLyrics.companionPage()) {
             LockLyrics.searchLyrics(sTrackKey, sWatched);
             applyMediaCard();
@@ -11415,6 +11554,7 @@ public class Main extends XposedModule {
     private static void onTwoFingerTap() { onTwoFingerTap(true); }
 
     private static void onTwoFingerTap(boolean morph) {
+        if (LockLyrics.foldedArtwork()) return;
         View c = sContainer;
         String no = !screenOn() ? "the screen is off"
                 : !keyguardShowing() ? "the keyguard is not showing"
@@ -11887,22 +12027,6 @@ public class Main extends XposedModule {
         return ClockCollapse.aodHeld() || !ClockCollapse.aodFullScreen();
     }
 
-    /** The three clock glyph ids, resolved once per SystemUI start - see [holdAodColour]. */
-    private static volatile int[] sClockGlyphIds;
-
-    private static int[] clockGlyphIds(View root) {
-        int[] ids = sClockGlyphIds;
-        if (ids != null) return ids;
-        android.content.res.Resources r = root.getContext().getResources();
-        ids = new int[]{
-                r.getIdentifier("hour_view", "id", "com.android.systemui"),
-                r.getIdentifier("minute_view", "id", "com.android.systemui"),
-                r.getIdentifier("colon_view", "id", "com.android.systemui"),
-        };
-        sClockGlyphIds = ids;
-        return ids;
-    }
-
 
     /**
      * AOD 时钟玻璃的断言间隔（2026-11-29 真机定位）。
@@ -11928,6 +12052,13 @@ public class Main extends XposedModule {
      *
      * @return true when a glyph was rewritten and so needs the redraw
      */
+    /** The glyph view ids, looked up once: getIdentifier per doze frame was ~17% of the main thread. */
+    private static int[] sAodGlyphIds;
+
+    private static int sysId(View v, String name) {
+        return v.getContext().getResources().getIdentifier(name, "id", "com.android.systemui");
+    }
+
     static boolean holdAodColour() {
         // The screen state is asked of the system (TTL cached) rather than trusting the
         // cached broadcast flag: on this build that flag can stay false after a wake, and
@@ -11946,10 +12077,9 @@ public class Main extends XposedModule {
         boolean cover = ClockCollapse.aodHeld() && sAodCoverGlassSet;
         boolean wrote = false;
         for (View root : clockRoots()) {
-            // The three ids are fixed for the build: resolving them by name scans the
-            // resource table every call (profiled 2026-11-29: this loop alone was ~20% of
-            // the SystemUI main thread while the lock screen held lyrics).
-            for (int rid : clockGlyphIds(root)) {
+            if (sAodGlyphIds == null) sAodGlyphIds = new int[]{sysId(root, "hour_view"),
+                    sysId(root, "minute_view"), sysId(root, "colon_view")};
+            for (int rid : sAodGlyphIds) {
                 try {
                     View t = rid == 0 ? null : root.findViewById(rid);
                     if (t == null || t.getVisibility() != View.VISIBLE) continue;
@@ -12206,6 +12336,7 @@ public class Main extends XposedModule {
      */
     static void recolorClock() {
         StatusBarArtwork.refresh();
+        TinyTemplate.sync();
         final View v = sContainer;
         if (v == null) return;
         v.post(new Runnable() {

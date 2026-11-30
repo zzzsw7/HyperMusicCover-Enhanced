@@ -112,6 +112,8 @@ object ModuleBridge {
         val mcArtInLyrics: Boolean = true,
         val mcTitleTap: Boolean = false,
         val hideFingerprint: Boolean = false,
+        /** Padlock island round the front camera. See Main.sLockIsland. */
+        val lockIsland: Boolean = false,
         /** Take the fingerprint away (touch area included) after a face unlock. See Main.sFodFace. */
         val fodAfterFace: Boolean = false,
         /** The big cover art turns over on a track change while shrunk. See Main.sCoverFlip. */
@@ -126,6 +128,10 @@ object ModuleBridge {
          */
         val aodSmall: Boolean = true,
         /** Draw the big clock's colon on the styles that drop it. */
+        val clockBesideDate: Boolean = false,
+        val flipStatus: Boolean = true,
+        val flipFaceLeft: Boolean = true,
+        val flipHingeArt: Boolean = false,
         val forceColon: Boolean = false,
         /** The depth effect's limits lifted (Extras). On by default. See HyperTweaks.depthOpen. */
         val depthOpen: Boolean = true,
@@ -205,6 +211,7 @@ object ModuleBridge {
         val lyricPos: Float = 0.5f,
         val lyricSideDp: Float = 30f,
         val lyricSizeSp: Float = 25f,
+        val lyricsTranslationSizeSp: Float = LyricStyle.DEFAULT.translationSizeSp,
         val lyricWeight: Int = 500,
         /**
          * A session has actually carried its own lyric since SystemUI started.
@@ -505,6 +512,9 @@ object ModuleBridge {
     fun setHideFingerprint(context: Context, on: Boolean) =
         send(context, "hidefp") { putExtra("on", on) }
 
+    fun setLockIsland(context: Context, on: Boolean) =
+        send(context, "lockisland") { putExtra("on", on) }
+
     fun setFodAfterFace(context: Context, on: Boolean) =
         send(context, "fodface") { putExtra("on", on) }
 
@@ -520,6 +530,13 @@ object ModuleBridge {
     /** See the note above [setClockHeight]: no row offers this any more, the op still works. */
     fun setAodSmall(context: Context, on: Boolean) =
         send(context, "aodclock") { putExtra("small", on) }
+
+    /** MIX Flip switches: status, faceleft (outer screen), hingeart (inner screen). */
+    fun setFlip(context: Context, what: String, on: Boolean) =
+        send(context, "flip") { putExtra("what", what); putExtra("on", on) }
+
+    fun setClockBesideDate(context: Context, on: Boolean) =
+        send(context, "clockbesidedate") { putExtra("on", on) }
 
     fun setForceColon(context: Context, on: Boolean) =
         send(context, "colon") { putExtra("on", on) }
@@ -643,15 +660,9 @@ object ModuleBridge {
     fun setLyricOfflineCache(context: Context, on: Boolean) =
         send(context, "lyricofflinecache") { putExtra("on", on) }
 
-    /**
-     * One of the five values the lyric band and its type are made of. All five are fixed now and
-     * no page offers them; the op still moves any of them for the rest of the session.
-     *
-     * The module validates every value, including imported settings and adb broadcasts.
-     */
-    fun setLyricStyle(context: Context, key: String, value: Float) =
+    fun setLyricsTranslationSize(context: Context, value: Float) =
         send(context, "lyricstyle") {
-            putExtra("key", key)
+            putExtra("key", LyricStyle.TRANSLATION_SIZE)
             putExtra("v", value)
         }
 
@@ -941,11 +952,16 @@ object ModuleBridge {
             mcArtInLyrics = b.getBoolean("mclyricart", true),
             mcTitleTap = b.getBoolean("mctap", false),
             hideFingerprint = b.getBoolean("hidefp", false),
+            lockIsland = b.getBoolean("lockisland", false),
             fodAfterFace = b.getBoolean("fodface", false),
             coverFlip = b.getBoolean("coverflip", false),
             glowDrift = b.getBoolean("glowdrift", true),
             meshBackdrop = b.getBoolean("meshbackdrop", false),
             aodSmall = b.getBoolean("aodsmall", true),
+            clockBesideDate = b.getBoolean("clockbesidedate", false),
+            flipStatus = b.getBoolean("flipstatus", true),
+            flipFaceLeft = b.getBoolean("flipfaceleft", true),
+            flipHingeArt = b.getBoolean("fliphingeart", false),
             forceColon = b.getBoolean("colon", false),
             depthOpen = b.getBoolean("depthopen", true),
             mediaBarGlow = b.getBoolean("seekglow", true),
@@ -1007,6 +1023,8 @@ object ModuleBridge {
             lyricPos = b.getFloat("lyricpos", 0.5f),
             lyricSideDp = b.getFloat("lyricside", 30f),
             lyricSizeSp = b.getFloat("lyricsize", 25f),
+            lyricsTranslationSizeSp = LyricStyle.DEFAULT.with(LyricStyle.TRANSLATION_SIZE,
+                b.getFloat("lyrictranslationsize", LyricStyle.DEFAULT.translationSizeSp)).translationSizeSp,
             lyricWeight = b.getInt("lyricweight", 500),
             sessionLyric = b.getBoolean("sessionlyric", false),
             lyricSource = b.getString("lyricsrc") ?: "none",

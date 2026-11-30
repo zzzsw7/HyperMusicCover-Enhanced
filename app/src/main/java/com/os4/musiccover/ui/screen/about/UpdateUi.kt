@@ -203,7 +203,7 @@ fun rememberUpdateController(isCurrent: () -> Boolean): UpdateController {
                     return@LaunchedEffect
                 }
 
-                is InstallOutcome.HandedOff -> {
+                is InstallOutcome.Installed, is InstallOutcome.HandedOff -> {
                     states.installing = false
                     return@LaunchedEffect
                 }
@@ -397,17 +397,30 @@ internal fun UpdateNotesDialog(
     onConfirm: () -> Unit,
 ) {
     if (update == null) return
+    ChangelogDialog(show, update.versionName, update.notes, onDismiss, onConfirm)
+}
+
+/** [UpdateNotesDialog]'s body for any release: the extensions' cards use it too. */
+@Composable
+internal fun ChangelogDialog(
+    show: Boolean,
+    version: String,
+    notes: String,
+    onDismiss: () -> Unit,
+    /** Null: nothing to install, the dialog only closes. */
+    onConfirm: (() -> Unit)?,
+) {
     WindowDialog(
         show = show,
         title = stringResource(R.string.update_notes_title),
-        summary = update.versionName,
+        summary = version,
         onDismissRequest = onDismiss,
     ) {
         // The documented way out of a WindowDialog from inside its own content; the buttons do
         // not need the callback threaded in to reach it.
         val dismiss = LocalDismissState.current
         Column {
-            if (update.notes.isBlank()) {
+            if (notes.isBlank()) {
                 MiuixText(
                     modifier = Modifier.padding(bottom = 8.dp),
                     text = stringResource(R.string.update_notes_empty),
@@ -417,7 +430,7 @@ internal fun UpdateNotesDialog(
             } else {
                 MarkdownContent(
                     modifier = Modifier.padding(bottom = 8.dp),
-                    content = update.notes,
+                    content = notes,
                 )
             }
             // The same row KernelSU lays out: the two buttons share the width, the confirm one
@@ -431,13 +444,15 @@ internal fun UpdateNotesDialog(
                     text = stringResource(R.string.update_cancel),
                     onClick = { dismiss?.invoke() },
                 )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    modifier = Modifier.weight(1f),
-                    text = stringResource(R.string.update_confirm),
-                    onClick = onConfirm,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                if (onConfirm != null) {
+                    Spacer(Modifier.width(20.dp))
+                    TextButton(
+                        modifier = Modifier.weight(1f),
+                        text = stringResource(R.string.update_confirm),
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
             }
         }
     }

@@ -5,6 +5,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LyricStyleTest {
+    @Test public void foldedLyricsScaleBothSizesWithoutChangingTheNormalStyle() {
+        LyricStyle normal = LyricStyle.DEFAULT.with(LyricStyle.TRANSLATION_SIZE, 15f);
+        LyricStyle folded = normal.folded();
+        assertEquals(20f, folded.sizeSp, 0f);
+        assertEquals(12f, folded.translationSizeSp, 0f);
+        assertEquals(normal.sideDp, folded.sideDp, 0f);
+        assertEquals(normal.weight, folded.weight);
+        assertEquals(25f, normal.sizeSp, 0f);
+        assertEquals(15f, normal.translationSizeSp, 0f);
+        assertSame(folded, normal.folded());
+        assertFalse(normal.sameLayout(folded));
+    }
     private static float[] band(LyricStyle s, float clock, float card, float textPx) {
         float[] out = new float[2];
         return s.writeBand(clock, card, 1f, textPx, out) ? out : null;
@@ -76,5 +88,18 @@ public class LyricStyleTest {
         assertFalse(s.sameLayout(s.with("side", 40f)));
         assertFalse(s.sameLayout(s.with("size", 30f)));
         assertFalse(s.sameLayout(s.with("weight", 700f)));
+    }
+
+    @Test public void translationSizeIsBoundedAndRebuildsWithoutChangingTheMainSize() {
+        LyricStyle s = LyricStyle.DEFAULT;
+        String key = LyricStyle.TRANSLATION_SIZE;
+        assertEquals(12.5f, s.translationSizeSp, 0f);
+        assertSame(s, s.with(key, Float.NaN));
+        assertEquals(8f, s.with(key, -1f).translationSizeSp, 0f);
+        LyricStyle larger = s.with(key, 100f);
+        assertEquals(24f, larger.translationSizeSp, 0f);
+        assertEquals(s.sizeSp, larger.sizeSp, 0f);
+        assertFalse(s.sameLayout(larger));
+        assertSame(larger, larger.with(key, 24f));
     }
 }

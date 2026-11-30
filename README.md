@@ -7,29 +7,41 @@
   <p>
     <a href="https://github.com/Lewewe/HyperMusicCover-Enhanced/releases"><img alt="Download" src="https://img.shields.io/github/v/release/Lewewe/HyperMusicCover-Enhanced?style=flat-square&amp;label=Download&amp;color=f38caf" /></a>
     <a href="https://t.me/HyperMusicCoverEnhanced"><img alt="Official Telegram group" src="https://img.shields.io/badge/Telegram-Official_group-26A5E4?style=flat-square&amp;logo=telegram" /></a>
+    <a href="https://t.me/HyperMusicCoverEnhancedChannel"><img alt="Official Telegram channel" src="https://img.shields.io/badge/Telegram-Official_channel-26A5E4?style=flat-square&amp;logo=telegram" /></a>
     <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-ffaaa3?style=flat-square" /></a>
   </p>
 </div>
 
-An LSPosed module forked from [HyperMusicCover](https://github.com/zyl6932/HyperMusicCover).
+An LSPosed module that turns the lock screen into a now-playing screen. It began as a fork of [HyperMusicCover](https://github.com/zyl6932/HyperMusicCover).
 
 ## Features
 
 | | |
 | --- | --- |
-| 🎨 **Big cover art** | Full-screen artwork with smooth track changes, or your own wallpaper behind it |
-| 🌈 **Moving backdrop** | Artwork colours drift behind the big cover, as a gradient or a mesh gradient |
+| 🎨 **Big cover art** | The artwork fills the screen and crossfades when the track changes. Your own wallpaper can sit behind it instead |
+| 🕐 **Clock beside the date** | The clock shrinks to sit left of the date while the big cover or lyrics are open, and stays that way on the always-on display |
+| 🌈 **Moving backdrop** | Colours from the artwork drift slowly behind the big cover, as a gradient or a mesh gradient |
 | 🎤 **Lyrics** | Synced and word-timed lyrics, translation, font packs and effects |
-| (・ω・) **Kaomoji companion** | A face that bops to the beat when neither lyrics nor the big cover are up |
-| 📊 **Audio visualizer** *(beta)* | Super Island and player bars that follow the music, even at zero volume |
-| 🏝️ **iPhone-ify** *(A/B)* | Hold Super Island to open an iPhone-style card at the camera, over the other pills, for music and other islands |
+| (・ω・) **Kaomoji companion** | When neither lyrics nor the big cover are up, a little face bops to the beat |
+| 📊 **Audio visualizer** *(beta)* | Bars on the capsule and the player move with the music, even with the volume at zero |
+| 📱 **iPhone-ify** *(A/B)* | Long-press the music capsule, or any live activity, and an iPhone-style card opens at the camera on top of the other capsules |
 | 🎛️ **Player styling** | Artwork shape, backgrounds, materials, colors and scrolling titles |
-| 🎬 **Spotify Canvas** | Video backgrounds through the optional [HyperCanvas](https://github.com/Lewewe/HyperCanvas) extension |
-| 🌙 **StandBy** *(alpha)* | Full-screen clock, music and widgets on the charger through the optional [HyperImmersive](https://github.com/Lewewe/HyperImmersive) extension |
-| 🔔 **Notifications & AOD** | Works with the notification stack, HyperOS and ColorOS-style pills and always-on display |
-| ⬆️ **One-tap updates** | A card on Home downloads and installs a new release, then restarts the scope when root is granted |
+| 🔔 **Notifications & AOD** | Plays well with the notification stack, HyperOS and ColorOS-style capsules, and the always-on display |
+| 📲 **Foldables** | On the Xiaomi MIX Flip the big cover and its backdrop work on both screens |
+| ⬆️ **One-tap updates** | When a new release is out, a card on Home installs it. With root, it also restarts the scope for you |
 
-Full change list: [release notes](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases). This page follows `main`, so some features arrive with the next release.
+Every change is in the [release notes](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases). This page tracks `main`, so a feature listed here may only land in the next release.
+
+## Extensions
+
+Extensions are separate apps for things the module can't do on its own. You install them from inside the app.
+
+| | |
+| --- | --- |
+| <img src="docs/images/extensions/hypercanvas.png" alt="" width="24" height="24" align="center" /> **[HyperCanvas](https://github.com/Lewewe/HyperCanvas)** | Spotify Canvas on your lock screen |
+| <img src="docs/images/extensions/hyperimmersive.png" alt="" width="24" height="24" align="center" /> **[HyperImmersive](https://github.com/Lewewe/HyperImmersive)** *(alpha)* | StandBy: a full-screen clock, music and widgets while the phone charges on its side |
+| <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(alpha)* | Xiaomi 17 Pro series rear screen: one music player for every app, with HMC-E's lyrics and visualizer |
+| <img src="docs/images/extensions/hyperocean.png" alt="" width="24" height="24" align="center" /> **HyperOcean** *(coming soon)* | An OriginOS-style panel for the lower half of the lock screen |
 
 ## Install
 
@@ -39,13 +51,11 @@ Full change list: [release notes](https://github.com/Lewewe/HyperMusicCover-Enha
 2. Enable the module in LSPosed with its recommended scopes, then reboot.
 3. Open the app to set it up.
 
-For Spotify Canvas: **Extensions → HyperCanvas → Download**, then follow the steps shown in the app.
-
-For StandBy: **Extensions → HyperImmersive → Download**, then follow the steps shown in the app.
+To add an extension, open the **Extensions** tab, pick HyperCanvas, HyperImmersive or HyperRear, tap **Download**, and follow the steps it shows.
 
 ## Feedback
 
-Tested mainly on Xiaomi 17 Pro. Ask in the [Telegram group](https://t.me/HyperMusicCoverEnhanced) or [open an issue](https://github.com/Lewewe/HyperMusicCover-Enhanced/issues) with your device, HyperOS version, module version and music app.
+Most testing happens on a Xiaomi 17 Pro and a Xiaomi MIX Flip, so other phones may turn up things we haven't seen. News goes out on the [Telegram channel](https://t.me/HyperMusicCoverEnhancedChannel). For questions, there's the [Telegram group](https://t.me/HyperMusicCoverEnhanced). To report a bug, [open an issue](https://github.com/Lewewe/HyperMusicCover-Enhanced/issues) and include your device, HyperOS version, module version and music app.
 
 ## Build
 
@@ -55,7 +65,7 @@ cd HyperMusicCover-Enhanced
 ./gradlew :app:assembleRelease :hyper-canvas:assembleRelease
 ```
 
-Needs Android SDK 37. HyperMusicCover-Enhanced, HyperCanvas and [HyperImmersive](https://github.com/Lewewe/HyperImmersive), which builds from its own repository, must be signed with the same key (`keystore.properties`).
+You'll need Android SDK 37. [HyperImmersive](https://github.com/Lewewe/HyperImmersive) and [HyperRear](https://github.com/Lewewe/HyperRear) come along as the `hyper-immersive` and `hyper-rear` submodules but are separate projects: build them from their own folders (`cd hyper-rear && ./gradlew :app:assembleRelease`). Sign all four apps with the same key (`keystore.properties`): the module only serves extensions signed like itself.
 
 ## Credits
 

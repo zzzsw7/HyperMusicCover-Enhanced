@@ -1277,7 +1277,7 @@ public class WallpaperProbe {
                 sFadeSentAt = SystemClock.uptimeMillis();
                 // Kept alive between frames: T(false) finishes rendering after every frame,
                 // which throws the EGL context away for the next one to rebuild.
-                reloadEngine(sKeyguardEngine, true);
+                for (Object eng : allEngines()) reloadEngine(eng, true);
                 h.postDelayed(this, FADE_STEP_MS);
             }
         });
@@ -1415,7 +1415,7 @@ public class WallpaperProbe {
         GpuFade f = new GpuFade(from, to, 1f, 0f, to, durMs, done);
         sUploadOverride = to;
         sGpuFade = f;
-        reloadEngine(sKeyguardEngine, true);
+        for (Object eng : allEngines()) reloadEngine(eng, true);
         return f;
     }
 
@@ -1524,7 +1524,7 @@ public class WallpaperProbe {
                         if (sGpuFade != f) return;
                         sUploadOverride = f.dest;
                         f.swapRequested = true;
-                        reloadEngine(sKeyguardEngine, true);
+                        for (Object eng : allEngines()) reloadEngine(eng, true);
                     }
                 });
             }
@@ -2428,6 +2428,9 @@ public class WallpaperProbe {
             // and an int, so a build that widened the frame request the same way is worth one
             // more try. 0 is the no-animation value everywhere these appear.
             {"T", Boolean.FALSE, Integer.valueOf(0)},
+            // 8.2.9-flip, off its bytecode: ImageEngineImpl.b0(Z) posts X(Z), the "#preRender"
+            // method, and X hands the boolean to postRender as the teardown-defer flag.
+            {"b0", Boolean.FALSE},
     };
 
     /**
@@ -2445,13 +2448,26 @@ public class WallpaperProbe {
      * wallpaper, so the lock screen read as the cover stuck behind the subject. See Handoff 27.
      */
     private static void reloadTexture() {
-        Object eng = sKeyguardEngine;
-        if (eng == null) {
+        Object[] engines = allEngines();
+        if (engines.length == 0) {
             Xp.log(TAG + "reload: no keyguard engine (is the lockscreen wallpaper "
                     + "still the same image as the desktop one?)");
             return;
         }
-        reloadEngine(eng);
+        for (Object eng : engines) reloadEngine(eng);
+    }
+
+    /**
+     * Every keyguard engine, for reloads and frame requests.
+     *
+     * The MIX Flip builds a lock engine per screen (which=2 and 8) and the one built last is not
+     * the one on screen while the phone is open: it drops each frame with mSurfaceReady=false.
+     * Both report visible through the platform Engine, so instead of picking, each gets the
+     * request and the hidden one drops it itself; the outer screen then has the cover too.
+     */
+    static Object[] allEngines() {
+        Object[] all = sKeyguardEngines.toArray();
+        return all.length > 0 || sKeyguardEngine == null ? all : new Object[]{sKeyguardEngine};
     }
 
     /**
@@ -2605,8 +2621,9 @@ public class WallpaperProbe {
 
     /** A redraw of what is uploaded, with no reload - the GPU fade's per-frame request. */
     static void requestFrame(boolean keepAlive) {
-        Object eng = sKeyguardEngine;
-        if (eng != null && !frameRequest(eng, keepAlive)) reportNoFrameRequest(eng);
+        for (Object eng : allEngines()) {
+            if (!frameRequest(eng, keepAlive)) reportNoFrameRequest(eng);
+        }
     }
 
     /**
@@ -2619,7 +2636,7 @@ public class WallpaperProbe {
      * Z's boolean is a different question entirely (whether preRender re-reads the texture), and
      * the T(Z,I) entry is a shape nobody has met yet, so neither of those is ever given ours.
      */
-    private static final boolean[] FRAME_REQ_DEFERS_TEARDOWN = {true, true, false, false};
+    private static final boolean[] FRAME_REQ_DEFERS_TEARDOWN = {true, true, false, false, true};
 
     /** Tries the known frame requests, the one that answered last time first. */
     private static boolean frameRequest(Object eng, boolean keepAlive) {

@@ -1,5 +1,6 @@
 package com.os4.musiccover;
 
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.Choreographer;
 import android.view.View;
@@ -282,9 +283,12 @@ final class ClockCollapse {
             float b = drawnY(s.v, s.v.getWidth() / 2f, s.v.getHeight());
             if (b > bottom) bottom = b;
         }
+        if (m.inlineDate && m.date.isShown()) {
+            bottom = Math.max(bottom, drawnY(m.date, m.dateInk.centerX(), m.dateInk.bottom));
+        }
         for (int i = 0; i < m.compN; i++) {
             Comp c = m.comp[i];
-            if (c.v == null || !c.v.isShown()) continue;
+            if (c.v == null || !c.v.isShown() || m.inlineDate && c.v == m.date) continue;
             float b = drawnY(c.v, c.v.getWidth() / 2f, c.v.getHeight());
             if (b > bottom) bottom = b;
         }
@@ -569,11 +573,20 @@ final class ClockCollapse {
         // from it handed the lock screen back - the player alone on the AOD, the cover on wake.
         // Or read off a keyguard clock no frame has posed since the cover look came on (cover
         // mode begun while unlocked): it measures as the OEM's native big clock.
-        if (flying && (Main.aodArtworkExpanded() || Float.isNaN(sFromTop) || !sPoseDrawn)
+        // Not on the blurred compact player: it keeps the native clock, while the rest pose is the
+        // cover's small (maybe beside-the-date) clock - held, it sat centred on the date.
+        boolean compactPage = CoverBackdrop.blurredCompactPlayer();
+        if (flying && (Main.aodArtworkExpanded() || !compactPage
+                        && (Float.isNaN(sFromTop) || !sPoseDrawn))
                 && !Float.isNaN(sCoverRestTop)) {
             sFromTop = sCoverRestTop;
             sFromUnit = sCoverRestUnit;
             sFromDate = sCoverRestDate;
+        } else if (flying && compactPage && (Float.isNaN(sFromTop) || !sPoseDrawn)
+                && !Float.isNaN(sCompactRestTop)) {
+            sFromTop = sCompactRestTop;
+            sFromUnit = sCompactRestUnit;
+            sFromDate = sCompactRestDate;
         }
         Float held = Main.sHoldY;
         // Kept for a held doze to put back on, one frame later - see sAodHoldY. ONLY when there
@@ -609,8 +622,16 @@ final class ClockCollapse {
                 if (!Main.clockHeld()) return;
                 // Cover mode without our clock - unlocked, say. Nothing to walk back; watch the
                 // AOD so the wake has a start.
+                // The plain big cover too: asleep straight from an app it used to be let go, and
+                // the doze showed the OEM's big clock over the blur (CoolApk report; filmed on the
+                // MIX Flip, 2026-11-27). sCoverRestTop is that cover's own pose, and the lyrics
+                // page's too: let go, the doze lost the lyrics until the wake (paused, unlocked,
+                // then asleep - MIX Flip, 2026-11-30). The compact player and the companion keep
+                // the native clock, so they still fall back.
                 sAodHeld = keepInAod()
-                        && (Main.aodArtworkExpanded() || CanvasHostBridge.keepsClockInAod())
+                        && (Main.aodArtworkExpanded() || CanvasHostBridge.keepsClockInAod()
+                            || Main.coverModeOn() && (!LockLyrics.userWantsCompactArtwork()
+                                || LockLyrics.wantsAttached() && !LockLyrics.companionPage()))
                         && !Float.isNaN(sCoverRestTop);
                 if (sAodHeld) {
                     sFromTop = sCoverRestTop;
@@ -742,17 +763,38 @@ final class ClockCollapse {
     }
 
     private static final Live ARTWORK_FIT = new Live();
+    private static final float INLINE_CLOCK_GAP_DP = 8f;
+    private static final float INLINE_CLOCK_MARGIN_DP = 16f;
+
+    private static float inlineUnit(Live m) {
+        float d = Main.density();
+        float room = screenMidX() * 2f - m.dateInk.width()
+                - (INLINE_CLOCK_GAP_DP + 2f * INLINE_CLOCK_MARGIN_DP) * d;
+        float dateHeight = m.dateDigit.height() > 0
+                ? m.dateDigit.height() : Math.min(m.dateInk.height(), 16f * d);
+        return m.unit * Math.min(1f, Math.min(room / m.box.width(), dateHeight / m.box.height()));
+    }
+
+    private static float inlineTop(Live m, float dateTop, float unit) {
+        return dateTop + m.dateInk.centerY() - m.box.height() * unit / m.unit / 2f;
+    }
 
     private static float artworkClockTop(Live m, float unit) {
         float offset = Main.sClockOffsetDp * Main.density();
+        if (m.inlineDate) return inlineTop(m, coverDateY(m.date) + offset, unit);
         return m.anchored ? coverDateY(m.date) + offset + m.dateH
                 + Main.CLOCK_GAP_DP * Main.density()
                 : coverDateY(null) + offset + leadAbove(m, unit / m.unit);
     }
 
     private static float artworkContentBottom(Live m, float unit) {
+        if (m.inlineDate) unit = inlineUnit(m);
         float top = artworkClockTop(m, unit);
         float bottom = top + unit * m.box.height() / m.unit;
+        if (m.inlineDate) {
+            float dateBottom = coverDateY(m.date) + Main.sClockOffsetDp * Main.density() + m.dateInk.bottom;
+            bottom = Math.max(bottom, dateBottom);
+        }
         for (int i = 0; i < m.sigN; i++) {
             Sig sig = m.sig[i];
             if (sig.v != null && sig.v.isShown()) {
@@ -761,7 +803,7 @@ final class ClockCollapse {
             }
         }
         // The face's other pieces stacked under the time (a date, a weekday) as they will be laid.
-        if (!m.anchored && m.compN > 0) {
+        if (!m.anchored && !m.inlineDate && m.compN > 0) {
             layoutCompanions(m, top, unit / m.unit);
             for (int i = 0; i < m.compN; i++) {
                 Comp c = m.comp[i];
@@ -902,6 +944,8 @@ final class ClockCollapse {
     private static final String[] sPoseLog = new String[8];
     private static int sPoseN;
     private static float sCoverRestTop = Float.NaN, sCoverRestUnit, sCoverRestDate;
+    /** The same for the blurred compact player, whose clock stays native at the top. */
+    private static float sCompactRestTop = Float.NaN, sCompactRestUnit, sCompactRestDate;
     private static float sPoseTop = Float.NaN, sPoseUnit = Float.NaN, sPoseDate = Float.NaN;
 
     /**
@@ -932,12 +976,17 @@ final class ClockCollapse {
 
     private static void notePose(Live m, float top, float unit, float date, float full,
                                  float room) {
-        if (sPhase == Phase.ON && Main.coverModeOn() && !Main.aodArtworkExpanded()
-                && !LockLyrics.wantsCompactArtwork()
+        boolean remember = sPhase == Phase.ON && Main.coverModeOn() && !Main.aodArtworkExpanded()
                 && !LockIslands.INSTANCE.notificationArtworkExpanded()
                 && AodArtworkPolicy.canRememberPose(Main.keyguardLocked() && Main.onKeyguardNow(),
                         MiniPlayerScene.INSTANCE.getKeyguardGoingAway(), Main.screenOnCached(),
-                        top, unit, date, Main.sScreenH)) {
+                        top, unit, date, Main.sScreenH);
+        // shortcut: not saved across a SystemUI restart like the cover's; save it if that bites.
+        if (remember && CoverBackdrop.blurredCompactPlayer()) {
+            sCompactRestTop = top;
+            sCompactRestUnit = unit;
+            sCompactRestDate = date;
+        } else if (remember && !LockLyrics.wantsCompactArtwork()) {
             boolean moved = !samePose(top, sCoverRestTop) || !samePose(unit, sCoverRestUnit)
                     || !samePose(date, sCoverRestDate);
             sCoverRestTop = top;
@@ -2012,6 +2061,9 @@ final class ClockCollapse {
         float dateTop;
         float dateH;
         boolean anchored;
+        boolean inlineDate;
+        final RectF dateInk = new RectF();
+        final Rect dateDigit = new Rect();
         Sig[] sig;
         int sigN;
         /** What else the clock face shows, on a style that is not anchored. See companions(). */
@@ -2182,6 +2234,17 @@ final class ClockCollapse {
             m.dateH = 0f;
         }
         companions(m, g);
+        // Keep the authored arrangement when the date is part of a more complex clock face.
+        m.inlineDate = Main.sClockBesideDate && date != null
+                && !containsView(g, date) && !containsView(date, g)
+                && (m.anchored || m.compN == 0 || m.compN == 1 && m.comp[0].v == date);
+        if (m.inlineDate) {
+            m.dateInk.setEmpty();
+            m.dateDigit.setEmpty();
+            collectDateInk(date, 0f, 0f, m);
+            m.inlineDate = !m.dateInk.isEmpty() && m.box.width() > 0f
+                    && Float.isFinite(screenMidX()) && inlineUnit(m) > 0f;
+        }
         // The signature bar, on the styles that have one. Its distance below the clock's ink is
         // read off where the OEM put it, so it is the OEM's own measure whatever we have done to
         // the clock in the meantime. An empty bar is not carried: it is invisible, and the lock
@@ -2198,6 +2261,32 @@ final class ClockCollapse {
             s.gap = s.top - (m.inkTop + box.height());
         }
         return !(m.anchored && date == null);
+    }
+
+    private static boolean containsView(View parent, View child) {
+        for (View v = child; v != null; v = v.getParent() instanceof View p ? p : null) {
+            if (v == parent) return true;
+        }
+        return false;
+    }
+
+    private static void collectDateInk(View v, float x, float y, Live m) {
+        if (v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.01f) return;
+        if (v instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                collectDateInk(child, x + child.getLeft(), y + child.getTop(), m);
+            }
+        } else {
+            RectF ink = null;
+            if (v instanceof android.widget.TextView text && text.length() > 0) {
+                ink = Main.textInkBox(text);
+                // The whole date can include tall symbols and status text, so match its digits.
+                if (m.dateDigit.isEmpty()) text.getPaint().getTextBounds("0", 0, 1, m.dateDigit);
+            }
+            if (ink == null) m.dateInk.union(x, y, x + v.getWidth(), y + v.getHeight());
+            else m.dateInk.union(x + ink.left, y + ink.top, x + ink.right, y + ink.bottom);
+        }
     }
 
     /**
@@ -2586,9 +2675,16 @@ final class ClockCollapse {
                 // size the cover last read for it instead.
                 float heldUnit = ClockSizePolicy.aodHeldUnit(sFromUnit, sAodCoverZoom,
                         sFullNatural > 0f ? sFullNatural : sLastNativeUnit);
-                writePose(m, sFromTop, heldUnit, sFromDate, false);
+                float inline = m.inlineDate ? ClockPageSize.inlineProgress() : 0f;
+                float heldTop = sFromTop;
+                if (inline > 0f && !Float.isNaN(sFromDate)) {
+                    float inlineUnit = inlineUnit(m);
+                    heldUnit += (inlineUnit - heldUnit) * inline;
+                    heldTop += (inlineTop(m, sFromDate, inlineUnit) - heldTop) * inline;
+                }
+                writePose(m, heldTop, heldUnit, sFromDate, false);
                 // The wake starts from what is on screen, including a partly completed zoom.
-                sAodTop = sFromTop;
+                sAodTop = heldTop;
                 sAodUnit = heldUnit;
                 sAodDate = sFromDate;
                 return;
@@ -2663,7 +2759,7 @@ final class ClockCollapse {
         float nativeUnit = ClockSizePolicy.nativeUnit(full, m.unit, LockLyrics.notificationCompact());
         if (nativeUnit > 0f) sLastNativeUnit = nativeUnit;
         float coverUnit = ClockPageSize.coverUnit(requested, reference, nativeUnit,
-                Main.MIN_CLOCK_K, phase == Phase.ON);
+                Main.MIN_CLOCK_K, phase == Phase.ON && !m.inlineDate);
         // Read against a fixed unit, the small clock is never larger than the face's own.
         if (coverUnit > nativeUnit) coverUnit = nativeUnit;
         // A face that is short but wide would not shrink at all by height: held to the width an
@@ -2689,11 +2785,19 @@ final class ClockCollapse {
             coverDate = Float.NaN;
             // OEM glyph sizing can move its layout; keep our top anchor unchanged.
             float keptTop = ClockPageSize.keptTop();
-            if (!Float.isNaN(keptTop)) {
+            if (!m.inlineDate && !Float.isNaN(keptTop)) {
                 coverTop = keptTop;
                 float keptDate = ClockPageSize.keptDate();
                 if (!Float.isNaN(keptDate)) coverDate = keptDate;
             }
+        }
+
+        float inline = m.inlineDate ? ClockPageSize.inlineProgress() : 0f;
+        if (inline > 0f) {
+            float besideUnit = inlineUnit(m);
+            coverDate = coverDateY(m.date) + offset;
+            coverTop += (inlineTop(m, coverDate, besideUnit) - coverTop) * inline;
+            coverUnit += (besideUnit - coverUnit) * inline;
         }
 
         // Notifications. The OEM squeezes its full clock out of their way - down to its minimum
@@ -2863,7 +2967,12 @@ final class ClockCollapse {
         // scene). The same here, faded in and out with the pose so the hand-back lands on the
         // OEM's own x.
         float k = m.anchored ? 0f : sCenterK;
-        float midX = k > 0f ? screenMidX() : Float.NaN;
+        float midX = k > 0f || m.inlineDate ? screenMidX() : Float.NaN;
+        float pageInline = m.inlineDate ? ClockPageSize.inlineProgress() : 0f;
+        float inline = pageInline * sCenterK;
+        float gap = INLINE_CLOCK_GAP_DP * Main.density();
+        float timeW = m.box.width() * scaleX;
+        float inlineLeft = m.inlineDate ? midX - (timeW + gap + m.dateInk.width()) / 2f : 0f;
         for (View root : Main.clockRoots()) {
             View g = Main.clockTarget(root);
             if (g == null) continue;
@@ -2875,8 +2984,7 @@ final class ClockCollapse {
             glassFollowsScale(g, scale);
             float ty = top - (parentTop(g) + g.getTop() + m.box.top);
             if (Math.abs(g.getTranslationY() - ty) >= 0.25f) g.setTranslationY(ty);
-            // Never touched on the anchored styles: their x is the OEM's and DateStatus's.
-            if (m.anchored) continue;
+            if (m.anchored && !m.inlineDate && !sCompTouched.containsKey(g)) continue;
             // Remembered for the release: a style that swaps faces under us (oriental A) leaves
             // the old target hidden with our transform on it, and it would come back scaled.
             sCompTouched.put(g, Boolean.TRUE);
@@ -2904,22 +3012,44 @@ final class ClockCollapse {
             } else if (k > 0f && !Float.isNaN(midX)) {
                 inkL = inkL0 + (midX - (inkL0 + m.box.width() * scaleX / 2f)) * k;
             }
+            if (inline > 0f) inkL += (inlineLeft - inkL) * inline;
             float tx = inkL - inkL0;
             if (Math.abs(g.getTranslationX() - tx) >= 0.25f) g.setTranslationX(tx);
         }
-        if (!m.anchored) {
+        if (!m.anchored && (inline < 1f || Float.isNaN(date))) {
             placeCompanions(m, top, scale, k, midX);
-            liftContainers();
         }
-        // The other styles lay their own date out, and it is only moved to follow the offset -
-        // unless it sits inside the clock, which carries it already.
-        if (m.anchored && m.date != null && !Float.isNaN(date)) {
-            float dty = date - m.dateTop;
+        if (pageInline > 0f && !Float.isNaN(date)) {
+            View v = m.date;
+            sCompTouched.put(v, Boolean.TRUE);
+            unclip(v);
+            float baseScale = m.anchored || m.compN == 0 ? 1f : v.getScaleY();
+            float dateScale = baseScale + (1f - baseScale) * inline;
+            if (v.getScaleX() != dateScale) v.setScaleX(dateScale);
+            if (v.getScaleY() != dateScale) v.setScaleY(dateScale);
+            float base = parentLeft(v) + v.getLeft() + m.dateInk.left;
+            float tx = m.anchored || m.compN == 0 ? 0f : v.getTranslationX();
+            tx += (inlineLeft + timeW + gap - base - tx) * inline;
+            float ty = date - m.dateTop;
+            if (!m.anchored && m.compN > 0) {
+                float original = v.getTranslationY();
+                ty = original + (ty - original) * pageInline;
+            }
+            if (Math.abs(v.getTranslationX() - tx) >= 0.25f) v.setTranslationX(tx);
+            if (Math.abs(v.getTranslationY() - ty) >= 0.25f) v.setTranslationY(ty);
+            sCompBottom = m.dateTop + ty + m.dateInk.bottom * dateScale;
+        } else if (m.date != null && (m.anchored || m.inlineDate && m.compN == 0)) {
+            float dty = Float.isNaN(date) ? 0f : date - m.dateTop;
+            if (sCompTouched.containsKey(m.date) && m.date.getTranslationX() != 0f) {
+                m.date.setTranslationX(0f);
+            }
+            sCompBottom = Float.NaN;
             if (Math.abs(m.date.getTranslationY() - dty) >= 0.25f) {
                 m.date.setTranslationY(dty);
                 MOVED_DATES.add(m.date);
             }
         }
+        if (!m.anchored) liftContainers();
         // The signature bar, the same problem one rung down. all_in_one derives its topMargin from
         // the clock's own rect - clockRect.bottom plus the gap between time and signature - and
         // classic chains it off the digit rows, so on both it hangs the clock by a distance the

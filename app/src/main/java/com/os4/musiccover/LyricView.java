@@ -524,7 +524,7 @@ final class LyricView extends View {
         romaPaint.setColor(0xFFFFFFFF);
         onlineTransPaint.setColor(0xFFFFFFFF);
         bgPaint.setColor(0xFFFFFFFF);
-        applyPaintStyle(LockLyrics.sStyle);
+        applyPaintStyle(LockLyrics.displayStyle());
         // No frame rate is asked for here. The keyguard window renders at 60Hz on this 120Hz
         // panel unless the screen is touched, and neither setRequestedFrameRate on this view nor
         // a 120Hz vote on the window's own layer moved HyperOS off that (SurfaceFlinger dumps,
@@ -553,7 +553,8 @@ final class LyricView extends View {
         transPaint.setTypeface(Typeface.create(Typeface.DEFAULT, TRANS_WEIGHT, false));
         romaPaint.setTextSize(textPx * ONLINE_TRANS_SP / TEXT_SP);
         romaPaint.setTypeface(Typeface.create(Typeface.DEFAULT, TRANS_WEIGHT, false));
-        onlineTransPaint.setTextSize(textPx * ONLINE_TRANS_SP / TEXT_SP);
+        onlineTransPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                style.translationSizeSp, getResources().getDisplayMetrics()));
         onlineTransPaint.setTypeface(Typeface.create(Typeface.DEFAULT, TRANS_WEIGHT, true));
         bgPaint.setTextSize(textPx * BG_SP / TEXT_SP);
         bgPaint.setTypeface(Typeface.create(Typeface.DEFAULT, BG_WEIGHT, false));
@@ -674,7 +675,7 @@ final class LyricView extends View {
                 || LockLyrics.sAlign != builtAlign
                 // The face's slots are in the layout too: switching the companion moves them.
                 || LockLyrics.kaomojiInterludes() != builtFaces
-                || !LockLyrics.sStyle.sameLayout(layoutStyle))
+                || !LockLyrics.displayStyle().sameLayout(layoutStyle))
                 && (LockLyrics.wantsAttached() || show == 0f)
                 && !(swapping && pageFade > 0f)) {
             if (layOut()) {
@@ -1079,7 +1080,7 @@ final class LyricView extends View {
      * wherever the OEM fades the clock - the bouncer, the shade over the lock screen).
      */
     private float showTarget() {
-        if (!LockLyrics.wantsShown() || !bandOk
+        if (!LockLyrics.wantsShown() || LockLyrics.underList() || !bandOk
                 || (lines.isEmpty() && !LockLyrics.hasBpmCompanion()
                 && !LockLyrics.bpmSearchingLyrics() && !pageSwapping())) return 0f;
         // With the HDR highlight the lyrics are a window of their own above the shade window,
@@ -1736,7 +1737,7 @@ final class LyricView extends View {
         final int width = getWidth();
         final int transOn = LockLyrics.below();
         final int alignOn = LockLyrics.sAlign;
-        final LyricStyle style = LockLyrics.sStyle;
+        final LyricStyle style = LockLyrics.displayStyle();
         final List<LyricLine> ls = LockLyrics.lines();
         if (!ls.isEmpty() && v == wantVersion && width == wantWidth && transOn == wantTrans
                 && alignOn == wantAlign && style.sameLayout(wantStyle)) return false;
@@ -1755,7 +1756,8 @@ final class LyricView extends View {
         final TextPaint rp = new TextPaint(romaPaint);
         final TextPaint op = new TextPaint(onlineTransPaint);
         rp.setTextSize(buildTextPx * ONLINE_TRANS_SP / TEXT_SP);
-        op.setTextSize(buildTextPx * ONLINE_TRANS_SP / TEXT_SP);
+        op.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                style.translationSizeSp, getResources().getDisplayMetrics()));
         if (ls.isEmpty()) {
             wantVersion = wantWidth = -1;
             wantTrans = transOn;
@@ -1789,7 +1791,7 @@ final class LyricView extends View {
                         if (v != LockLyrics.version() || width != getWidth()
                                 || transOn != LockLyrics.below()
                                 || alignOn != LockLyrics.sAlign
-                                || !style.sameLayout(LockLyrics.sStyle)
+                                || !style.sameLayout(LockLyrics.displayStyle())
                                 || !LockLyrics.wantsAttached()) {
                             return;
                         }
@@ -2083,6 +2085,12 @@ final class LyricView extends View {
         // Both edges as drawn, in this view's unzoomed frame: a swipe zooms the clock's and the
         // card's containers and not this layer. See ClockCollapse.contentBottomFor.
         float clock = ClockCollapse.contentBottomFor(this);
+        if (LockLyrics.foldedArtwork()) {
+            View root = keyguardRoot();
+            float hinge = root == null ? Float.NaN
+                    : ClockCollapse.unzoomY(this, root.getHeight() * 0.5f);
+            clock = FlipArtworkPolicy.lyricsTop(clock, hinge);
+        }
         boolean ok = false;
         float top = bandTop, bottom = bandBottom;
         if (!Float.isNaN(clock) && isAttachedToWindow()) {
@@ -2096,7 +2104,7 @@ final class LyricView extends View {
                 top = clock + gap - me;
                 bottom = floor - gap - me;
                 ok = Float.isFinite(top) && Float.isFinite(bottom) && bottom > top;
-            } else if (LockLyrics.sStyle.writeBand(clock, floor, density, textPx, bandBounds)) {
+            } else if (LockLyrics.displayStyle().writeBand(clock, floor, density, textPx, bandBounds)) {
                 top = bandBounds[0] - me;
                 bottom = bandBounds[1] - me;
                 ok = bottom - top >= MIN_BAND_ROWS * textPx - 0.01f;

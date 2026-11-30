@@ -1032,6 +1032,9 @@ object MiniPlayerRuntime {
      */
     @JvmStatic fun islandsTakeRows(): Boolean = live().any { it.takesRows() }
 
+    /** Only the pill opens the notifications: HyperOS's own swipe on the folded stack is off. */
+    @JvmStatic fun pillOnlyNotifications(): Boolean = live().any { it.pillOnlyNotifications() }
+
     /** The pill is what the lock screen returns to, without starting a morph of its own. */
     @JvmStatic fun preferMini() = live().forEach { it.preferMini() }
 
@@ -1255,7 +1258,9 @@ object MiniPlayerRuntime {
                     val sideways = kotlin.math.abs(dx) > kotlin.math.abs(dy)
                     val swipe = kotlin.math.max(48f * d, target.width * 0.15f)
                     val fling = 1200f * d
-                    if (!cancelled && sideways
+                    // Not on the ColorOS capsule: its sideways swipe is the row's alone, and with
+                    // the music alone it skipped the track with a spin (the user, 2026-11-19).
+                    if (!cancelled && sideways && !colorOsStyle()
                         && (kotlin.math.abs(dx) >= swipe || kotlin.math.abs(vx) > fling)) {
                         target.performSkip(next = dx < 0f)
                     } else if (!cancelled && !sideways && restoreScene
@@ -2097,7 +2102,7 @@ private class MiniPlayerController(
     private var refreshPosted = false
     private var positionPosted = false
     private var destroyed = false
-    private var configuredHeightDp = 72f
+    private var configuredHeightDp = MiniPlayerConfig.visibleHeightDp(null)
     private var config = JSONObject(MiniPlayerConfig.defaultJson())
     private var forceHeaderRefresh = true
     private var lastPresentationLog = ""
@@ -2207,8 +2212,8 @@ private class MiniPlayerController(
      */
     private fun followShortcuts() {
         val view = player ?: return
-        // The spread's morphs place the pill; out as the list, it is not drawn.
-        if (spread != null) {
+        // A spread without an island left in the pill owns its frame.
+        if (spread != null && spread?.rowSeats == null) {
             view.setAnimationMatrix(null)
             lastFollow.fill(0f)
             return
@@ -2509,7 +2514,8 @@ private class MiniPlayerController(
      */
     private fun canSwitchIsland(next: Boolean): Boolean {
         val keys = islandKeys
-        if (keys.size < 2) return false
+        // Out as the list, the stack leaves only the pill's island to show (2026-11-16).
+        if (keys.size < 2 || !rowPages()) return false
         // ColorOS goes round: the brackets either side are there whichever island is in.
         if (colorOs()) return true
         val at = keys.indexOf(selectedIsland).coerceAtLeast(0)
@@ -2997,6 +3003,14 @@ private class MiniPlayerController(
         val ghostContent = Jelly(ALPHA_RESPONSE, ALPHA_DAMPING).apply { value = 0f; target = 1f }
         /** The old small island going into hiding where it is, on HIDDEN_EASE. */
         val ghostDisc = Jelly(HIDDEN_RESPONSE, HIDDEN_DAMPING).apply { value = 0f; target = 1f }
+        /** ColorOS: the old big island's stand-in going the way popIn brings one in, backwards. */
+        var poppingOut = false
+
+        /** How far popIn would be at this point of the way out: its path played backwards. */
+        fun popOutAt(now: Long): Float {
+            val i = ((now - started) * POP_PATH_HZ / 1000L).toInt()
+            return POP_IN_PATH[(POP_IN_PATH.size - 1 - i).coerceAtLeast(0)]
+        }
         var ghostFrom: CoverMorphMotion.Box? = null
         var ghost = false
         var disc = false
@@ -3046,7 +3060,8 @@ private class MiniPlayerController(
         fun atRest(now: Long) = if (kind == SWAP_UPDATE) width.atRest() && grown && newBlur.atRest() &&
             oldAlpha.atRest() else spring.atRest() && small.atRest() &&
             (kind != SWAP_PREV || pillKept || (now - started >= CONTENT_IN_DELAY_MS && contentIn.atRest())) &&
-            (!ghost || (ghostBox.atRest() && ghostContent.atRest())) && (!disc || ghostDisc.atRest())
+            (!ghost || (ghostBox.atRest() && ghostContent.atRest())) && (!disc || ghostDisc.atRest()) &&
+            (!poppingOut || (now - started) * POP_PATH_HZ / 1000L >= POP_IN_PATH.size)
     }
 
     private var swap: Swap? = null
@@ -3092,7 +3107,9 @@ private class MiniPlayerController(
                           /** The finger's speed let go, px/s: the pill's frame starts at it. */
                           flingPx: Float = 0f,
                           /** ColorOS: the next island takes the capsule as a notification comes in (Swap.popIn). */
-                          popIn: Boolean = false) {
+                          popIn: Boolean = false,
+                          /** ColorOS: the old big island has nowhere on screen to go, so it pops out where it is. */
+                          popOut: Boolean = false) {
         val view = player ?: return
         // A switch cut short goes on from what it was drawing, at its speed - the super island's
         // folme.to from the current value and velocity. Restarted from rest, the pill lost its
@@ -3201,6 +3218,12 @@ private class MiniPlayerController(
             s.ghostKey = oldBig
             // Two buttons in the big island: it had them if it was alone there.
             s.ghostSecond = if (oldSmall == null) 1f else 0f
+        }
+        // Gone in a frame as the card was pulled down or the list folded (the user, 2026-11-18).
+        if (popOut && !s.ghost && !s.ghostSmall && oldBig != null && oldBig != selectedIsland &&
+            oldRest != null && startGhost(oldBig, oldRest)) {
+            s.ghostFrom = oldRest
+            s.poppingOut = true
         }
         // The old small island into hiding (SmallIslandToHidden): a stand-in of it, where it is.
         // Also when the island leaving the pill takes the small place from it: with three
@@ -3380,7 +3403,7 @@ private class MiniPlayerController(
             if (s.oldAlpha.value >= 0.99f) hideOldContent()
         }
         // The brackets keep to the capsule's ends as it narrows and widens.
-        if (islandKeys.size >= 2) {
+        if (islandKeys.size >= 2 && rowPages()) {
             gooShape.reset()
             ColorOsPill.neighbourPath(box, right = false, grow = 1f, out = gooOut(), stroke = gooStroke(), into = gooShape)
             ColorOsPill.neighbourPath(box, right = true, grow = 1f, out = gooOut(), stroke = gooStroke(), into = gooShape)
@@ -3606,6 +3629,11 @@ private class MiniPlayerController(
     }
 
     private fun applyGhost(s: Swap) {
+        if (s.poppingOut) {
+            val view = ghostPill ?: return
+            applyPopIn(view, s.ghostFrom ?: return, s.popOutAt(android.os.SystemClock.uptimeMillis()))
+            return
+        }
         if (s.ghostSmall) {
             // BigIslandToSmallIsland, on CHANGE_EASE: the island's own pill shrinks into the
             // small island's circle, its lines going first and its picture staying.
@@ -3677,6 +3705,7 @@ private class MiniPlayerController(
             it.endMorph()
             it.setContentBlur(0f)
             it.setContentAlpha(1f)
+            it.setAppearScale(1f)
             it.alpha = 1f
             it.visibility = View.GONE
         }
@@ -5025,7 +5054,7 @@ private class MiniPlayerController(
         val view = player ?: return
         // A switch still settling is finished where it was headed: the finger has the row now.
         if (swap != null) endSwap()
-        if (colorOs() && islandKeys.size >= 2) {
+        if (colorOs() && islandKeys.size >= 2 && rowPages()) {
             gooDrag(dx)
             return
         }
@@ -5123,7 +5152,7 @@ private class MiniPlayerController(
      * a pull held part way showed a HyperOS island growing out of the capsule (2026-10-24).
      */
     private fun stylePillFace(view: MiniPlayerView) {
-        view.setCompactScale(compactScale() * shortcutScale())
+        view.setCompactScale(compactScale() * rowStyleScale() * pillSizeScale())
         view.setFitArtwork(colorOs())
     }
 
@@ -5132,8 +5161,18 @@ private class MiniPlayerController(
      * them smaller than the capsule, which balances the row (the user's request, 2026-10-18).
      * At full size they take that room back from the capsule's width (see pillRest).
      */
+    private fun rowStyleScale(): Float =
+        if (colorOs() && !MiniPlayerConfig.fullSizeButtons(config)) COLOROS_SHORTCUT else 1f
+
+    private fun pillSizeScale(): Float = MiniPlayerConfig.rowSizeScale(config, MiniPlayerConfig.PILL_SIZE)
+
     private fun shortcutScale(): Float =
-        if (colorOs() && !config.optBoolean(MiniPlayerConfig.COLOROS_FULL_SIZE)) COLOROS_SHORTCUT else 1f
+        rowStyleScale() * MiniPlayerConfig.rowSizeScale(config, MiniPlayerConfig.SHORTCUT_SIZE)
+
+    private fun shortcutDiameter(): Int = (dp(configuredHeightDp) * shortcutScale()).roundToInt()
+
+    private fun sizedPillWidth(available: Int): Int =
+        (available * pillSizeScale()).roundToInt().coerceAtLeast(minOf(available, dp(MiniPlayerGeometry.MIN_PILL_DP)))
 
     /** The glass of ColorOS's row: the brackets, and through a pull or a switch all of it. */
     private var gooGlass: GooGlass? = null
@@ -5285,7 +5324,13 @@ private class MiniPlayerController(
     private fun followGlass(glass: GooGlass?, share: Float, lift: Float = 0f) {
         val view = player
         if (glass != null && view != null && glass.visibility == View.VISIBLE) {
-            val a = (if (view.visibility == View.VISIBLE) view.alpha * view.transitionAlpha else 0f) * share * (1f - lift)
+            // The list opening or folding: its stand-in is the capsule, the pill itself is out of sight.
+            val shown = when {
+                spread?.let { it.leadView != null && it.phase != SPREAD_OPEN } == true -> 1f
+                view.visibility == View.VISIBLE -> view.alpha * view.transitionAlpha
+                else -> 0f
+            }
+            val a = shown * share * (1f - lift)
             if (glass.alpha != a) glass.alpha = a
             // In whole pixels: a new blur effect is a new offscreen pass.
             val blur = kotlin.math.round(lift * BRACKET_LIFT_BLUR_DP * density())
@@ -5308,8 +5353,12 @@ private class MiniPlayerController(
                 glass.setAnimationMatrix(gooFollowMatrix)
             }
             // At rest the brackets stand about the rest frame; a nudge carries the pill off it.
-            val nx = if (gooActive) 0f else view.nudgeX
-            val ny = if (gooActive) 0f else view.nudgeY
+            // With the list's lead as the capsule they go with the lead: the hidden pill still
+            // held the finger's first lift, and they came back 77px up, then jumped (2026-11-18).
+            val lead = spread?.lead?.takeIf { it.active }?.containerBox()
+            val rest = if (lead != null) view.restBoxOnScreen() else null
+            val nx = if (gooActive) 0f else if (lead != null && rest != null) lead.cx() - rest.cx() else view.nudgeX
+            val ny = if (gooActive) 0f else if (lead != null && rest != null) lead.y - rest.y else view.nudgeY
             if (glass.translationX != gooGlassX + nx) glass.translationX = gooGlassX + nx
             if (glass.translationY != gooGlassY + ny) glass.translationY = gooGlassY + ny
         }
@@ -5526,7 +5575,7 @@ private class MiniPlayerController(
         val view = player ?: return false
         val rest = gooRest ?: return false
         val keys = islandKeys
-        if (keys.size < 2) return false
+        if (keys.size < 2 || !rowPages()) return false
         val next = gooNext
         val oldKey = selectedIsland?.takeIf { it in keys } ?: keys[0]
         val at = keys.indexOf(oldKey).coerceAtLeast(0)
@@ -5626,12 +5675,16 @@ private class MiniPlayerController(
     /** The lift the brackets were last drawn for (bracketLift). */
     private var hintsLift = 0f
 
+    /** The row's islands can be swiped through: not with the stack out as its list. */
+    // Only while it is open: opening and folding, the brackets go and come with the capsule (bracketLift).
+    private fun rowPages(): Boolean = spread?.phase != SPREAD_OPEN
+
     /** The brackets at rest about the capsule, while there is anything to swipe to. */
     private fun placeHints() {
         // An update draws them about the capsule as it narrows and widens (applyUpdate).
         if (gooActive || swap?.kind == SWAP_UPDATE) return
         val view = player
-        val rest = view?.takeIf { colorOs() && islandKeys.size >= 2 && it.visibility == View.VISIBLE }
+        val rest = view?.takeIf { colorOs() && islandKeys.size >= 2 && rowPages() && it.visibility == View.VISIBLE }
             ?.restBoxOnScreen()
         if (rest == null) {
             hideGoo()
@@ -5697,7 +5750,7 @@ private class MiniPlayerController(
                 val oldSmall = smallKey
                 selectedIsland = MUSIC_ISLAND
                 refresh()
-                startSwap(oldBig, oldSmall, intoSmall = true)
+                startSwap(oldBig, oldSmall, intoSmall = true, popOut = colorOs())
             }
             refresh()
             position()
@@ -6095,6 +6148,11 @@ private class MiniPlayerController(
      */
     private fun spreadShare(c: View): Float? {
         val s = spreadMoving() ?: return null
+        // The capsule's own spread: its rows come out of the capsule by the spread's progress. At
+        // a light let-go they stood at their LIST places for ~100ms before the pile's, and the
+        // clock leapt up for a list nobody saw, then came back down (the user, 2026-11-19).
+        if (s.items.isEmpty() && s.footerBottom != null)
+            return if (c.javaClass.name.endsWith("ExpandableNotificationRow")) s.progress else null
         val item = s.items.firstOrNull { item ->
             item.native?.let { isInside(it, c) } == true && !(item.wasOut && s.phase != SPREAD_CLOSING)
         } ?: return null
@@ -7361,6 +7419,9 @@ private class MiniPlayerController(
         var nudgeLast = 0L
         /** The capsule's rest place as the pull began: both ends of the morph are there. */
         var home: CoverMorphMotion.Box? = null
+        // Keep the capsule morph off the pill so the music can take its seat.
+        var rowSeats: Seats? = null
+        var leadView: MiniPlayerView? = null
         var footerBottom: Float? = null
         var footerFill = 0f
         var foldMorphEnd: Float? = null
@@ -7393,6 +7454,7 @@ private class MiniPlayerController(
         var base = Float.NaN
         var ended = false
         var toList = false
+        var toStack = false
         /** The capsule's own lift as the spread took the pull over (ColorOS). */
         var lift = Float.NaN
         fun pulled() = startY - y
@@ -7522,6 +7584,17 @@ private class MiniPlayerController(
         // Before the list moves the row: open, the capsule's rest rode up with the notifications,
         // and the card folded into a capsule 250px over its place, then dropped (2026-10-21).
         s.home = player?.restBoxOnScreen()
+        if (colorOs() && noPlayer && MUSIC_ISLAND in islandKeys && s.stackSeat == SEAT_BIG) {
+            s.leadView = prepareSmallView(STACK_ISLAND, pooled = true)?.also {
+                stylePillFace(it)
+                s.home?.let { home ->
+                    val xy = IntArray(2).also(host::getLocationOnScreen)
+                    it.setBaseTranslation(home.x - xy[0] - it.left, home.y - xy[1] - it.top)
+                }
+                it.alpha = 0f
+            }
+            if (s.leadView != null) s.rowSeats = Seats(big, small)
+        }
         s.since = android.os.SystemClock.uptimeMillis()
         // Read before the spread's rows come in (setSpread runs the pipeline on the next frame).
         s.focusBefore = NumState.focusCount()
@@ -7615,19 +7688,22 @@ private class MiniPlayerController(
         // Let go before the rows were in, short of opening: nothing opened.
         val finger = s.finger
         if (finger != null && finger.ended && !finger.toList) {
-            endSpread(folded = true, why = "let go before the list")
-            return
+            s.toStack = finger.toStack && NumState.scrollTo("STACK") != null
+            if (!s.toStack) {
+                endSpread(folded = true, why = "let go before the list")
+                return
+            }
         }
         if (finger?.ended == true) s.finger = null
         val held = s.finger
         s.islandsY = NumState.scrollTo("NUMBER") ?: NumState.position() ?: 0
         // As far as the stack really scrolls: aimed past it, the spread stood short of its end.
-        s.cardsY = NumState.listScroll() ?: s.islandsY
+        s.cardsY = (if (s.toStack) NumState.scrollTo("STACK") else NumState.listScroll()) ?: s.islandsY
         startSpreadMorphs(s, toCards = true)
         s.phase = SPREAD_OPENING
         // A flick released before row layout still needs the same continuous opening clock.
         if (colorOs() && held == null && s.footerBottom != null && s.stackSeat == SEAT_BIG) {
-            val smoothOpen = s.items.isEmpty() || s.lead != null
+            val smoothOpen = !s.toStack && (s.items.isEmpty() || s.lead != null)
             s.letGo = Jelly(
                 if (smoothOpen) ColorOsNotificationMotion.openingResponse(s.notificationCount) else SPREAD_ROW_RESPONSE,
                 if (smoothOpen) ColorOsNotificationMotion.OPEN_DAMPING else SPREAD_FOLD_DAMPING)
@@ -7637,8 +7713,10 @@ private class MiniPlayerController(
         s.still = 0
         s.lastY = Int.MIN_VALUE
         // Under a finger the stack goes where it takes it (followFinger), from where it is now.
-        LockIslands.openStack("spread", scroll = held == null)
-        if (s.letGo != null && s.items.isEmpty()) NumState.goTo("LIST", anim = false, why = "spread morph clock")
+        LockIslands.openStack("spread", scroll = held == null && !s.toStack)
+        if (s.toStack || s.letGo != null && s.items.isEmpty()) {
+            NumState.goTo(if (s.toStack) "STACK" else "LIST", anim = s.letGo == null, why = "spread morph clock")
+        }
         if (held != null) held.base = held.pulled()
         applySpread(s, s.letGo?.value ?: spreadProgress(s, NumState.position() ?: s.islandsY))
         spreadTrace("spread out after ${waited}ms ready=$ready measured=$measured: " + describeSpread())
@@ -7716,7 +7794,7 @@ private class MiniPlayerController(
     private fun startSpreadLead(s: Spread, toCards: Boolean) {
         s.lead?.cancel()
         s.lead = null
-        val pill = player ?: return
+        val pill = s.leadView ?: player ?: return
         // The list's first card, as ColorOS's capsule is (its proxy): every other card comes out
         // below it and folds back up under it. From the newest instead, not always the first,
         // the cards above it flew out over the capsule (recording 2026-10-25). By the stack's
@@ -7746,8 +7824,11 @@ private class MiniPlayerController(
         val leadXY = IntArray(2)
         val leadBounds = android.graphics.RectF()
         // shortcut: focus/media rows have separate slots; keep their live destination until calibrated.
-        val listTop = if (toCards && s.items.isEmpty() && NumState.focusCount() == 0)
-            s.footerBottom?.minus((s.cardsY - s.islandsY).toFloat())?.takeIf { it > 0f } else null
+        val fixedTop = toCards && s.items.isEmpty() && NumState.focusCount() == 0
+        // Read each frame: a light let-go re-aims cardsY from the list to the pile, and a top kept
+        // from the start flew the card up to its list place before it dropped to the pile (2026-11-19).
+        fun listTop(): Float? = if (!fixedTop) null
+            else s.footerBottom?.minus((s.cardsY - s.islandsY).toFloat())?.takeIf { it > 0f }
         // This capsule summarizes the whole list, not this row. In a notification group,
         // rowLanding can pick a child's line: bridging to it duplicates that line over the
         // group's other messages and rewrites the capsule midway through a slow pull.
@@ -7765,7 +7846,7 @@ private class MiniPlayerController(
                     row.matrix.mapRect(leadBounds)
                     val remaining = s.cardsY - (NumState.position() ?: s.islandsY)
                     ColorOsSpreadGeometry.routeWidth(h.y, h.w,
-                        listTop ?: (leadXY[1] - parent.scrollY + row.top + leadBounds.top - remaining),
+                        listTop() ?: (leadXY[1] - parent.scrollY + row.top + leadBounds.top - remaining),
                         leadBounds.width(), top + if (toCards) s.leadNudge * (1f - s.progress) else 0f,
                         s.notificationCount)
                 } else row.width.toFloat()
@@ -7785,7 +7866,7 @@ private class MiniPlayerController(
                         // stack scrolls without moving its position, and the first card stood still while
                         // the list left, then the column vanished at hand-back (recording 2026-10-30).
                         if (s.rearHandoff.scrolling) leadXY[1] - parent.scrollY + row.top + leadBounds.top
-                        else listTop ?: (leadXY[1] - parent.scrollY + row.top + leadBounds.top - remaining),
+                        else listTop() ?: (leadXY[1] - parent.scrollY + row.top + leadBounds.top - remaining),
                         leadBounds.width(), leadBounds.height())
                 } else if (toCards || s.foldMorphEnd == null || from == null || footer == null) null else
                     CoverMorphMotion.Box(from[0] - from[2] / 2f,
@@ -7834,8 +7915,12 @@ private class MiniPlayerController(
         if (left > 1f) player?.let {
             it.setNudge(0f, -left)
             it.springNudgeBack(0f, 0f)
-        }
+        // The finger's lift held on the pill (beginNoteDrag) was the morph's to carry: carried
+        // home, the pill's own copy stayed, and it sat 77px up once the music pill no longer
+        // swapped in under the finger to clear it (the user, 2026-11-18).
+        } else if (had) player?.clearNudge()
         s.lead = null
+        s.leadView?.alpha = 0f
         // The morph leaves the first card's text in the capsule: its own back at once, not a
         // pipeline run later (the summary popped in 0.15 s after it had landed, 2026-10-21).
         if (had) handler.post { if (spread == null || spread?.phase == SPREAD_OPEN) refresh() }
@@ -7862,8 +7947,31 @@ private class MiniPlayerController(
             if (colorOs()) it.coerceAtLeast(dp(NOTE_SPAN_MIN_DP * 2f).toFloat()) else it
         }
 
+    /**
+     * The music pill takes the seat only once the capsule has gone: let go into the list, or the
+     * pile opened. Under the finger it is not yet known which, and on a light pull to the pile it
+     * popped in before the capsule had become the pile's card (the user, 2026-11-18).
+     */
+    private fun seatSpreadRow(s: Spread) {
+        val seats = s.rowSeats ?: return
+        val music = s.phase == SPREAD_OPEN ||
+            // To the pile: half way, once the capsule has mostly become its card; at the open it
+            // came 0.6s after the let-go, too late (the user, 2026-11-18).
+            s.phase == SPREAD_OPENING && s.letGo?.target == 1f && (!s.toStack || s.progress >= 0.5f)
+        val big = if (music) MUSIC_ISLAND else seats.big
+        if (selectedIsland == big) return
+        val oldBig = selectedIsland
+        val oldSmall = smallKey
+        selectedIsland = big
+        player?.clearNudge()
+        refresh()
+        startSwap(oldBig, oldSmall, intoSmall = big == seats.big,
+            holdPill = big == seats.big, popIn = big == MUSIC_ISLAND, popOut = big == seats.big)
+    }
+
     private fun applySpread(s: Spread, p: Float) {
         s.progress = p
+        seatSpreadRow(s)
         for (item in s.items) {
             val m = item.morph
             if (m != null) {
@@ -7909,7 +8017,10 @@ private class MiniPlayerController(
                 s.lead?.nativeBoxY()?.takeIf { it >= 0 }?.toFloat()
                     ?: (footer - (s.leadRow?.let { rowHeight(it) * it.scaleX } ?: 1f)))
         } ?: p.coerceIn(0f, 1f)
-        val nudge = if (s.phase == SPREAD_CLOSING) 0f else s.leadNudge * (1f - p)
+        // The let-go's bounce past the card (ColorOS 17) moves the lead on, never grows it.
+        val over = s.letGo?.takeIf { s.phase == SPREAD_OPENING }?.let { (it.value - 1f).coerceAtLeast(0f) } ?: 0f
+        val travel = s.home?.y?.let { h -> s.lead?.nativeBoxY()?.takeIf { it >= 0 }?.let { kotlin.math.abs(h - it) } } ?: 0f
+        val nudge = if (s.phase == SPREAD_CLOSING) 0f else s.leadNudge * (1f - p) + over * travel
         s.lead?.takeIf { it.active }?.led(
             if (foldEnd != null) ColorOsSpreadGeometry.foldLeadProgress(p, foldEnd) else p, nudge)
         if (colorOs()) colorOsSpread(s, p) else fadeSeat(s.stackSeat, 1f - p)
@@ -8023,9 +8134,10 @@ private class MiniPlayerController(
         // Not while the rows are still coming: the capsule faded to a blurred glass under the
         // finger, then came back sharp and jumped as its morph took it (the user, 2026-10-25).
         if (!led && s.phase != SPREAD_WAIT) {
-            fadeSeat(s.stackSeat, 1f - gone)
+            val capsule = s.leadView
+            if (capsule != null) capsule.alpha = 1f - gone else fadeSeat(s.stackSeat, 1f - gone)
             val blurMax = SPREAD_BLUR_PX * density() / COLOROS_DENSITY
-            if (s.stackSeat == SEAT_BIG) view?.setContentBlur(gone * blurMax)
+            if (s.stackSeat == SEAT_BIG) (capsule ?: view)?.setContentBlur(gone * blurMax)
         }
         if (pill == null) return
         val skip = s.items.mapNotNull { it.native?.takeIf { _ -> it.morph != null } }.toHashSet()
@@ -8850,6 +8962,19 @@ private class MiniPlayerController(
         // ColorOS: pulled back down while still opening, it folds the same way as from open.
         if (colorOs() && s.phase == SPREAD_OPENING && s.finger?.ended != false && s.lead != null &&
             s.items.none { it.morph != null } && stackDragged() && MiniPlayerRuntime.stackPulledDown) {
+            // Folded as from the list, from where the cards are drawn. Folded on the opening's own
+            // fill, the cards behind the first stood whole under it all the way down (the user's videos, 2026-11-18).
+            val islandsY = NumState.scrollTo("NUMBER")
+            val y = NumState.position()
+            if (islandsY != null && y != null) {
+                s.lead?.cancel()
+                s.lead = null
+                closeFromList(s, islandsY, y)
+                spreadTrace("spread closing (pulled back opening, as from the list): " + describeSpread())
+            }
+        }
+        if (colorOs() && s.phase == SPREAD_OPENING && s.finger?.ended != false && s.lead != null &&
+            s.items.none { it.morph != null } && stackDragged() && MiniPlayerRuntime.stackPulledDown) {
             s.closeFrom = spreadRows(s).associateWith { row ->
                 val xy = IntArray(2)
                 (row.parent as? View)?.getLocationOnScreen(xy)
@@ -8897,7 +9022,7 @@ private class MiniPlayerController(
             return
         }
         // Native idle is not morph idle: a quick flick can still have half its flight left.
-        if (s.phase == SPREAD_OPENING && s.letGo?.let { kotlin.math.abs(p - it.target) > 0.001f } == true) return
+        if (s.phase == SPREAD_OPENING && s.letGo?.let { !it.atRest() } == true) return
         // A finished morph must not hand back to a native scroll still 100px short of LIST.
         if (s.phase == SPREAD_OPENING && s.letGo?.target == 1f && s.footerBottom != null &&
             (s.items.isEmpty() || s.lead != null) && !s.toStack && !s.rearHandoff.scrolling &&
@@ -9061,6 +9186,8 @@ private class MiniPlayerController(
             s.phase == SPREAD_WAIT -> true
             else -> s.progress >= SPREAD_OPEN_AT
         }
+        f.toStack = colorOs() && LockIslands.allowsBottomStack() && !cancelled &&
+            !f.toList && velocityY <= fling && f.pulled() > 0f
         spreadTrace("spread let go p=${"%.2f".format(s.progress)} v=${velocityY.toInt()} list=${f.toList}")
         // Let go: the finger's lift goes on a spring of its own, whichever way the list goes. Kept
         // till the progress took it, a list pulled back mid-way left the capsule lifted by the
@@ -9074,7 +9201,7 @@ private class MiniPlayerController(
         // ColorOS: a light pull opens to the pile, a strong one (flung, or past SPREAD_OPEN_AT) the
         // list; pulled back to where the list began to follow, it goes home (the user, 2026-10-25).
         // The pile is the end from here, the same morph going on to its cards' places there.
-        val stackY = if (colorOs() && !cancelled && !f.toList && velocityY <= fling) NumState.scrollTo("STACK") else null
+        val stackY = if (f.toStack) NumState.scrollTo("STACK") else null
         if (stackY != null) {
             val stackP = spreadProgress(s, stackY)
             if (stackP in 0.05f..0.95f && s.progress > SPREAD_HOME_BELOW) {
@@ -9103,7 +9230,9 @@ private class MiniPlayerController(
         s.still = 0
         s.nudged = false
         NumState.goTo(if (s.toStack) "STACK" else if (f.toList) "LIST" else "NUMBER",
-            anim = !(colorOs() && s.footerBottom != null && s.items.isEmpty() && f.toList && !s.toStack),
+            // To the pile as well: the held viewport sat at LIST, and folme's 777 -> 395 slid the
+            // rear cards from list to pile as they faded in, a jump before the pile (2026-11-18).
+            anim = !(colorOs() && s.footerBottom != null && s.items.isEmpty() && (f.toList || s.toStack)),
             why = "spread let go")
         return true
     }
@@ -9129,12 +9258,14 @@ private class MiniPlayerController(
             item.standIn = false
             item.native?.let(::showRow)
         }
-        player?.visibility = View.INVISIBLE
+        if (s.rowSeats == null) player?.visibility = View.INVISIBLE
         player?.alpha = 1f
         smallIsland?.visibility = View.GONE
         smallIsland?.alpha = 1f
         if (s.items.any { it.key == MUSIC_ISLAND }) ensureNativeHeaderVisible()
         s.phase = SPREAD_OPEN
+        seatSpreadRow(s)
+        if (s.rowSeats != null) updateVisibility()
         s.rearHandoff.listOpened(MiniPlayerRuntime.stackGesture)
         s.cardsY = y
         s.still = 0
@@ -9167,6 +9298,14 @@ private class MiniPlayerController(
             s.openedFromPile = true
             spreadTrace("spread pile to the list")
         }
+        if (colorOs() && !s.toStack && LockIslands.allowsBottomStack() &&
+            NumState.state() == "STACK" && !NumState.busy() && !stackDragged() &&
+            MiniPlayerRuntime.stackPulledDown) {
+            s.toStack = true
+            s.cardsY = NumState.position() ?: s.cardsY
+            settleColorOsSpread(opened = true)
+            return
+        }
         if (colorOs() && settleRearCards(s)) measureListGap()
         val y = NumState.position() ?: return
         val islandsY = NumState.scrollTo("NUMBER") ?: return
@@ -9189,43 +9328,49 @@ private class MiniPlayerController(
         // ColorOS, opened to the pile: a swipe down anywhere folds it. The stack takes no pull
         // over the empty lock screen above the pile, and the pile stayed (recording 2026-10-25).
         val pileSwiped = colorOs() && s.toStack && MiniPlayerRuntime.lockPull > pullAt
-        if (folded || pulledFar || pulled || pileSwiped) {
-            s.islandsY = islandsY
-            // The list's places now, before the stack piles them at its foot as it folds. From our
-            // pile, its cards fold from where they are drawn (still ours), not the stack's places.
-            s.closeFrom = if (colorOs() && !s.toStack) spreadRows(s).associateWith { row ->
-                val xy = IntArray(2)
-                (row.parent as? View)?.getLocationOnScreen(xy)
-                val bounds = android.graphics.RectF(0f, 0f, row.width.toFloat(), rowHeight(row))
-                row.matrix.mapRect(bounds)
-                floatArrayOf(xy[0] + row.left + bounds.centerX(), xy[1] + row.top + bounds.top,
-                    bounds.width(), bounds.height())
-            } else null
-            if (colorOs() && s.stackSeat == SEAT_BIG && !s.toStack) {
-                s.footerBottom = NumState.bottomOnKeyguard()
-                val footer = s.footerBottom
-                val home = s.home
-                val front = s.closeFrom?.values?.firstOrNull()
-                s.foldMorphEnd = if (footer != null && home != null && front != null && footer < home.y)
-                    ColorOsSpreadGeometry.foldMorphEnd(home.y, footer, front[1], front[3]) else null
-                s.footerFill = 1f
-                if (s.foldMorphEnd != null) notificationStack()?.let(::keepSpreadShown)
-            }
-            startSpreadMorphs(s, toCards = false)
-            s.phase = SPREAD_CLOSING
-            s.since = android.os.SystemClock.uptimeMillis()
-            s.still = 0
-            s.nudged = false
-            s.wasDragged = stackDragged()
-            s.letGoSent = false
-            s.fold = null
-            s.lastY = Int.MIN_VALUE
-            // The captured fold pose already includes the user's downward pull.
-            applySpread(s, if (s.foldMorphEnd != null) 1f else spreadProgress(s, y))
+        val letNativeStack = !s.toStack && LockIslands.allowsBottomStack() && !folded
+        if (folded || !letNativeStack && (pulledFar || pulled || pileSwiped)) {
+            closeFromList(s, islandsY, y)
             spreadTrace("spread closing (${if (folded) "folded" else "pulled"} over=${NumState.overScrollParts()} toward=$toward): " + describeSpread())
             return
         }
         if (!listPulled() && !NumState.busy()) s.cardsY = y
+    }
+
+    /** Every card home from where it is drawn in the list: the fold from an open list. */
+    private fun closeFromList(s: Spread, islandsY: Int, y: Int) {
+        s.islandsY = islandsY
+        // The list's places now, before the stack piles them at its foot as it folds. From our
+        // pile, its cards fold from where they are drawn (still ours), not the stack's places.
+        s.closeFrom = if (colorOs() && !s.toStack) spreadRows(s).associateWith { row ->
+            val xy = IntArray(2)
+            (row.parent as? View)?.getLocationOnScreen(xy)
+            val bounds = android.graphics.RectF(0f, 0f, row.width.toFloat(), rowHeight(row))
+            row.matrix.mapRect(bounds)
+            floatArrayOf(xy[0] + row.left + bounds.centerX(), xy[1] + row.top + bounds.top,
+                bounds.width(), bounds.height())
+        } else null
+        if (colorOs() && s.stackSeat == SEAT_BIG && !s.toStack) {
+            s.footerBottom = NumState.bottomOnKeyguard()
+            val footer = s.footerBottom
+            val home = s.home
+            val front = s.closeFrom?.values?.firstOrNull()
+            s.foldMorphEnd = if (footer != null && home != null && front != null && footer < home.y)
+                ColorOsSpreadGeometry.foldMorphEnd(home.y, footer, front[1], front[3]) else null
+            s.footerFill = 1f
+            if (s.foldMorphEnd != null) notificationStack()?.let(::keepSpreadShown)
+        }
+        startSpreadMorphs(s, toCards = false)
+        s.phase = SPREAD_CLOSING
+        s.since = android.os.SystemClock.uptimeMillis()
+        s.still = 0
+        s.nudged = false
+        s.wasDragged = stackDragged()
+        s.letGoSent = false
+        s.fold = null
+        s.lastY = Int.MIN_VALUE
+        // The captured fold pose already includes the user's downward pull.
+        applySpread(s, if (s.foldMorphEnd != null) 1f else spreadProgress(s, y))
     }
 
     /**
@@ -9260,6 +9405,15 @@ private class MiniPlayerController(
         spread = null
         Choreographer.getInstance().removeFrameCallback(spreadFrame)
         endSpreadLead(s)
+        s.leadView?.let {
+            endSwap()
+            recycleSmallView(it)
+        }
+        s.leadView = null
+        if (folded) s.rowSeats?.let {
+            selectedIsland = it.big
+            preferredSmall = it.small
+        }
         settleColorOsSpread(opened = !folded)
         for (item in s.items) {
             item.morph?.cancel()
@@ -9583,7 +9737,9 @@ private class MiniPlayerController(
     private var pillLandingBox: CoverMorphMotion.Box? = null
 
     /** The pill's place is a flight's - out of it and not let go, or coming home to it. */
-    private fun pillHeld(): Boolean = flight != null && flightHome == HOME_PILL &&
+    private fun pillHeld(): Boolean = spread?.let {
+        it.leadView != null && it.phase != SPREAD_WAIT && selectedIsland == it.rowSeats?.big
+    } == true || flight != null && flightHome == HOME_PILL &&
         selectedIsland == noteMorphKey && pillLandingBox == null &&
         // Pulled up, the pill itself follows the finger until the row is there to morph into.
         (morph != null || rowWaitKey == null)
@@ -10591,7 +10747,7 @@ private class MiniPlayerController(
     private fun button(side: Int) = if (side == 0) left else right
 
     /** A disc is a circle as tall as the pill. */
-    private fun discDiameter(): Int = dp(MiniPlayerConfig.visibleHeightDp(config.toString()))
+    private fun discDiameter(): Int = (dp(configuredHeightDp) * pillSizeScale()).roundToInt()
 
     /** The disc's frame: room for its widest swelling and squeeze around the circle. */
     private fun discFrame(d: Int): Int = (d * DISC_FRAME).toInt()
@@ -10633,7 +10789,7 @@ private class MiniPlayerController(
         // First, so that the discs below see the buttons as they will be drawn.
         holdButtonsThroughDoze()
         // The torch's and the camera's circles: ColorOS's are smaller than the capsule is tall.
-        val d = (discDiameter() * shortcutScale()).roundToInt()
+        val d = shortcutDiameter()
         val frame = discFrame(d)
         followHost.reset()
         host.transformMatrixToGlobal(followHost)
@@ -10985,6 +11141,10 @@ private class MiniPlayerController(
         unpinCard()
         if (spread != null) {
             spread?.items?.forEach { it.morph?.cancel() }
+            spread?.takeIf { it.leadView != null }?.let { s ->
+                s.lead?.cancel()
+                s.leadView?.let(::recycleSmallView)
+            }
             spread = null
             LockIslands.setSpread(false)
         }
@@ -11443,6 +11603,9 @@ private class MiniPlayerController(
 
     fun takesRows(): Boolean = config.getBoolean(MiniPlayerConfig.ENABLED) && LockIslands.notes.isNotEmpty()
 
+    fun pillOnlyNotifications(): Boolean =
+        config.optBoolean(MiniPlayerConfig.ENABLED) && config.optBoolean(MiniPlayerConfig.PILL_ONLY_NOTIFICATIONS)
+
     fun wantsCardSwipe(): Boolean {
         if (!config.getBoolean(MiniPlayerConfig.ENABLED)) return false
         // Out as the stack's list, a pull down on the media card is the list's to fold, the
@@ -11623,6 +11786,8 @@ private class MiniPlayerController(
             configStale = false
             config = JSONObject(MiniPlayerConfig.fromPreferences(prefs))
             configuredHeightDp = MiniPlayerConfig.visibleHeightDp(config.toString())
+            LockIslands.setNotificationStyle(config.optInt(MiniPlayerConfig.NOTIFICATION_STYLE),
+                config.optBoolean(MiniPlayerConfig.ALLOW_BOTTOM_STACK))
         }
         val config = this.config
         forceHeaderRefresh = true
@@ -11654,9 +11819,23 @@ private class MiniPlayerController(
             thumbShown = null
             lastTrack = ""
         }
-        // The row is out as the stack's list: its views are the spread's till it folds back,
-        // and it is put together again then (endSpread).
-        if (spread != null) return
+        // Keep the spread's seats frozen; only the island left in the pill is rebound.
+        spread?.let { s ->
+            if (s.rowSeats != null) {
+                val music = controller?.takeIf(::isUsable)
+                val note = selectedIsland?.let(LockIslands::noteFor)
+                val showsMusic = selectedIsMusic() && music != null
+                if (selectedIsMusic() && music != null) {
+                    trackMusic(music)
+                    bindMusic(player ?: return, music, config)
+                } else if (note != null) bindNote(player ?: return, note, config)
+                pillShowsMusic = showsMusic
+                pillUnbound = !selectedIsMusic() && note == null
+                updateVisibility()
+                schedulePosition()
+            }
+            return
+        }
         val musicMoving = group != null || musicComingDown || morph != null && noteMorphKey == null ||
             noteMorphKey == MUSIC_ISLAND || exchange?.has(MUSIC_ISLAND) == true
         // No music island without its card: a session outlives a dismissed card, and the row
@@ -12729,10 +12908,11 @@ private class MiniPlayerController(
 
     private fun updateVisibility() { android.os.Trace.beginSection("MC updateVisibility"); try {
         val view = player
-        // Spread out as the stack's list, the row, the small island and the media card are the
-        // spread's (endSpread hands them back).
-        if (spread != null) {
-            view?.setInteractionsEnabled(false)
+        // The spread owns its cards; only the music left in the pill can take touches.
+        spread?.let { s ->
+            view?.setInteractionsEnabled(s.rowSeats != null && s.phase == SPREAD_OPEN && selectedIsMusic() &&
+                canShow() && !MiniPlayerScene.aodActive && !MiniPlayerScene.blocksMiniPlayer &&
+                !MiniPlayerScene.controlCenterIsActive && !Main.miniPlayerControlCenterUp())
             return
         }
         val config = this.config
@@ -13019,8 +13199,7 @@ private class MiniPlayerController(
         val centerX = if (l != null && r != null) (l[0] + r[0]) / 2f else host.width / 2f
         val config = this.config
         val requestedWidth = dp(config.getDouble(MiniPlayerConfig.WIDTH).toFloat())
-        // ColorOS's capsule is as tall as its torch and camera are round (shortcutScale).
-        val height = (dp(MiniPlayerConfig.visibleHeightDp(config.toString())) * shortcutScale()).roundToInt()
+        val height = (discDiameter() * rowStyleScale()).roundToInt()
         val centerY = rowCentreY(l, r, height)
         if ((l == null || r == null) && config.optBoolean(MiniPlayerConfig.ADAPTIVE_WIDTH)) {
             widenedRest(l, r, small, height, centerY)?.let { return compactRest(it) }
@@ -13028,15 +13207,15 @@ private class MiniPlayerController(
         // Clear of the discs, a circle as tall as the pill on each button. Laid out rather than
         // shown: the buttons are put away in the doze, and the pill must not widen for it.
         // ColorOS's capsule takes the room its smaller torch and camera give up.
-        val shortcutD = height.toFloat()
-        val width = MiniPlayerGeometry.clearOfDiscsPx(
+        val shortcutD = shortcutDiameter().toFloat()
+        val width = sizedPillWidth(MiniPlayerGeometry.clearOfDiscsPx(
             MiniPlayerGeometry.widthPx(min(maxOf(requestedWidth, if (colorOs()) host.width else 0),
                 (host.width * if (colorOs()) .72f else .64f).toInt()),
                 host.width, centerX, dp(12f)),
             centerX, l?.get(0), r?.get(0), shortcutD,
             // ColorOS keeps room either side for its brackets.
             dp(MiniPlayerGeometry.DISC_GAP_DP + if (colorOs()) COLOROS_BRACKET_ROOM_DP else 0f).toFloat(),
-            dp(MiniPlayerGeometry.MIN_PILL_DP))
+            dp(MiniPlayerGeometry.MIN_PILL_DP)))
         // With a small island the pill makes room for it, the two centred as one group - and
         // the group kept clear of both discs: the camera's touch area is wider than its disc,
         // and a group reaching into it lost the small island's taps to the camera.
@@ -13044,7 +13223,7 @@ private class MiniPlayerController(
         val pillWidth = if (!small) width else MiniPlayerGeometry.pillBesideIslandPx(width,
             MiniPlayerGeometry.clearOfDiscsPx(
                 MiniPlayerGeometry.widthPx(host.width, host.width, centerX, dp(12f)),
-                centerX, l?.get(0), r?.get(0), height.toFloat(), gap.toFloat(), 0),
+                centerX, l?.get(0), r?.get(0), shortcutD, gap.toFloat(), 0),
             height, gap, dp(MiniPlayerGeometry.MIN_PILL_DP))
         return compactRest(PillRest(pillWidth, height, centerX, centerY))
     }
@@ -13129,18 +13308,20 @@ private class MiniPlayerController(
     private fun widenedRest(l: FloatArray?, r: FloatArray?, small: Boolean, height: Int,
                             centerY: Float): PillRest? {
         val gap = dp(MiniPlayerGeometry.DISC_GAP_DP)
+        val shortcutRadius = shortcutDiameter() / 2f
         // The discs' outer margin, from a button still laid out, switched off or not.
         val margin = listOf(left, right).firstOrNull { it.width > 0 && it.height > 0 }
             ?.let { restCentre(it)[0] }
-            ?.let { cx -> (min(cx, host.width - cx) - height / 2f).coerceAtLeast(dp(12f).toFloat()) }
+            ?.let { cx -> (min(cx, host.width - cx) - shortcutRadius).coerceAtLeast(dp(12f).toFloat()) }
             ?: dp(12f).toFloat()
-        val start = l?.let { it[0] + height / 2f + gap } ?: margin
-        val end = r?.let { it[0] - height / 2f - gap } ?: (host.width - margin)
+        val start = l?.let { it[0] + shortcutRadius + gap } ?: margin
+        val end = r?.let { it[0] - shortcutRadius - gap } ?: (host.width - margin)
         val room = (end - start).toInt()
         val least = dp(MiniPlayerGeometry.MIN_PILL_DP)
         if (room < least) return null
-        val pillWidth = if (!small) room
-            else MiniPlayerGeometry.pillBesideIslandPx(room, room, height, gap, least)
+        val width = sizedPillWidth(room)
+        val pillWidth = if (!small) width
+            else MiniPlayerGeometry.pillBesideIslandPx(width, room, height, gap, least)
         return PillRest(pillWidth, height, (start + end) / 2f, centerY)
     }
 
@@ -13192,7 +13373,7 @@ private class MiniPlayerController(
     private fun position() {
         updateNotificationCompacting()
         val view = player ?: return
-        if (view.visibility != View.VISIBLE || spread != null) return
+        if (view.visibility != View.VISIBLE || spread != null && spread?.rowSeats == null) return
         val small = smallKey != null
         val rest = pillRest(small) ?: return
         stylePillFace(view)
@@ -13400,6 +13581,22 @@ private const val APPEAR_SCALE = 0.6f
 private const val APPEAR_BLUR_DP = 8f
 /** Below this share of the way it is fully faded out. */
 private const val APPEAR_FADE_FROM = 0.25f
+
+private const val POP_PATH_HZ = 120
+
+/** popIn's spring from 0 to rest, sampled at [POP_PATH_HZ]: backwards, an island popping out (Swap.popOutAt). */
+private val POP_IN_PATH: FloatArray by lazy {
+    val j = Jelly(APPEAR_RESPONSE, APPEAR_DAMPING).apply { value = 0f; target = 1f }
+    val path = ArrayList<Float>()
+    // Up to where it first reaches its size: backwards, the overshoot and the settling held the pill still for 0.2s,
+    // and the folding list's capsule landed on it (the user, 2026-11-18).
+    while (j.value < 1f && path.size < POP_PATH_HZ * 3) {
+        path += j.value
+        j.step(1f / POP_PATH_HZ)
+    }
+    path += 1f
+    path.toFloatArray()
+}
 private const val SHOW_RESPONSE = 0.35f
 private const val SHOW_DAMPING = 0.95f
 private const val HIDDEN_RESPONSE = 0.2f

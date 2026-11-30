@@ -75,7 +75,11 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
         if (reply.alive) configText = reply.miniConfig
     }
     fun push(key: String, value: Any) {
-        configText = MiniPlayerConfig.normalizedJson(JSONObject(configText).put(key, value).toString())
+        val updated = JSONObject(configText)
+        if (key == MiniPlayerConfig.ALLOW_BOTTOM_STACK) {
+            MiniPlayerConfig.setBottomStack(updated, value == true)
+        } else updated.put(key, value)
+        configText = MiniPlayerConfig.normalizedJson(updated.toString())
         ModuleBridge.setMiniConfig(context, configText)
     }
 
@@ -84,14 +88,10 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
         item {
             // What the row does, drawn with the module's own island geometry, before the switches.
             Card(Modifier.padding(horizontal = 12.dp).padding(top = 12.dp)) {
-                IslandDemo(MiniPlayerConfig.colorOs(config))
+                IslandDemo(MiniPlayerConfig.colorOs(config), config.optBoolean(MiniPlayerConfig.ALLOW_BOTTOM_STACK))
             }
         }
         item {
-            // The pill's width, its height and the roundness of the thumbnail in it were three
-            // sliders and are fixed - see MiniPlayerConfig, which no longer reads them from
-            // anything the app sends. What is left is whether it is on, and whether it widens
-            // into a switched-off shortcut's place.
             Column {
                 SmallTitle(text = stringResource(R.string.mini_general_section))
                 Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
@@ -119,6 +119,22 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
                             enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
                             onCheckedChange = { push(MiniPlayerConfig.COLOROS_FULL_SIZE, it) })
                     }
+                    SwitchPreference(title = stringResource(R.string.mini_custom_row_size),
+                        checked = config.optBoolean(MiniPlayerConfig.CUSTOM_ROW_SIZE),
+                        enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED) &&
+                            !MiniPlayerConfig.fullSizeButtons(config),
+                        onCheckedChange = { push(MiniPlayerConfig.CUSTOM_ROW_SIZE, it) })
+                    if (MiniPlayerConfig.customRowSize(config)) {
+                        for ((key, title) in listOf(MiniPlayerConfig.PILL_SIZE to R.string.mini_pill_size,
+                            MiniPlayerConfig.SHORTCUT_SIZE to R.string.mini_shortcut_size)) {
+                            ValueSlider(title = stringResource(title),
+                                value = config.optDouble(key, 100.0).toFloat(),
+                                valueRange = 80f..100f, detent = 100f,
+                                enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
+                                unit = "%",
+                                onValueChange = { push(key, it) })
+                        }
+                    }
                     SwitchPreference(title = stringResource(R.string.mini_list_without_player),
                         summary = stringResource(R.string.mini_list_without_player_summary),
                         checked = config.optBoolean(MiniPlayerConfig.LIST_WITHOUT_PLAYER),
@@ -141,7 +157,22 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
                         onCheckedChange = { push(MiniPlayerConfig.STATUS_AT_DATE, it) })
                 }
                 SmallTitle(text = stringResource(R.string.mini_notifications_section))
+                val allowStack = config.optBoolean(MiniPlayerConfig.ALLOW_BOTTOM_STACK)
+                val enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED)
                 Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    SwitchPreference(title = stringResource(R.string.mini_allow_bottom_stack),
+                        checked = allowStack, enabled = enabled,
+                        onCheckedChange = { push(MiniPlayerConfig.ALLOW_BOTTOM_STACK, it) })
+                    NotificationStylePicker(config.optInt(MiniPlayerConfig.NOTIFICATION_STYLE), allowStack, enabled) {
+                        push(MiniPlayerConfig.NOTIFICATION_STYLE, it)
+                    }
+                }
+                Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    SwitchPreference(title = stringResource(R.string.mini_pill_only_notifications),
+                        summary = stringResource(R.string.mini_pill_only_notifications_summary),
+                        checked = config.optBoolean(MiniPlayerConfig.PILL_ONLY_NOTIFICATIONS),
+                        enabled = enabled,
+                        onCheckedChange = { push(MiniPlayerConfig.PILL_ONLY_NOTIFICATIONS, it) })
                     SwitchPreference(title = stringResource(R.string.mini_notification_compact),
                         summary = stringResource(when {
                             compactAvailable -> R.string.mini_notification_compact_summary
@@ -155,13 +186,13 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
                             value = config.optDouble(MiniPlayerConfig.NOTIFICATION_SIZE, 80.0).toFloat(),
                             valueRange = 70f..100f, detent = 80f,
                             enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
-                            label = { "${it.toInt()}%" },
+                            unit = "%",
                             onValueChange = { push(MiniPlayerConfig.NOTIFICATION_SIZE, it) })
                         ValueSlider(title = stringResource(R.string.mini_notification_drop),
                             value = config.optDouble(MiniPlayerConfig.NOTIFICATION_DROP, 16.0).toFloat(),
                             valueRange = 0f..32f, detent = 16f,
                             enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
-                            label = { "${it.toInt()} dp" },
+                            unit = " dp",
                             onValueChange = { push(MiniPlayerConfig.NOTIFICATION_DROP, it) })
                     }
                 }
@@ -178,14 +209,14 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
                             valueRange = 0f..80f,
                             detent = 30f,
                             enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
-                            label = { "${it.toInt()} dp" },
+                            unit = " dp",
                             onValueChange = { push(MiniPlayerConfig.BACKGROUND_BLUR_RADIUS, it) })
                         ValueSlider(title = stringResource(R.string.islands_background_blur_brightness),
                             value = config.optDouble(MiniPlayerConfig.BACKGROUND_BLUR_BRIGHTNESS, 80.0).toFloat(),
                             valueRange = 0f..100f,
                             detent = 80f,
                             enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
-                            label = { "${it.toInt()}%" },
+                            unit = "%",
                             onValueChange = { push(MiniPlayerConfig.BACKGROUND_BLUR_BRIGHTNESS, it) })
                     }
                 }

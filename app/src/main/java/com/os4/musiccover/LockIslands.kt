@@ -295,6 +295,9 @@ internal object LockIslands {
             if (value) stackOutAt = android.os.SystemClock.uptimeMillis()
         }
 
+    /** The ordinary notifications are in the island, not out as the stack's list. */
+    fun stackInIsland(): Boolean = active && !stackOut
+
     /**
      * For NumStateProbe: ordinary notifications left in the stack instead of the stack island,
      * so the stack's own "N notifications" state can be looked at with them in it. Not saved.
@@ -317,6 +320,39 @@ internal object LockIslands {
      * Only with NumState's hooks in; without them, the old way.
      */
     private val nativeStack get() = NumState.available
+    @Volatile private var notificationDefault = "NUMBER"
+    @Volatile private var allowBottomStack = false
+    private var applyNotificationDefault = true
+
+    fun allowsBottomStack(): Boolean = allowBottomStack && stackMembers.size > 1
+    fun foldsOnSwipe(): Boolean = notificationDefault != "NUMBER"
+
+    private fun collectsOrdinary(): Boolean = !foldsOnSwipe() || nativeStack
+
+    fun setNotificationStyle(style: Int, allowStack: Boolean) {
+        val default = when (style) {
+            MiniPlayerConfig.NOTIFICATIONS_LIST -> "LIST"
+            MiniPlayerConfig.NOTIFICATIONS_STACK -> "STACK"
+            else -> "NUMBER"
+        }
+        if (notificationDefault == default && allowBottomStack == allowStack) return
+        applyNotificationDefault = notificationDefault != default || applyNotificationDefault
+        notificationDefault = default
+        allowBottomStack = allowStack
+        endArrival("notification mode changed")
+        arrived.clear()
+        if (!collectsOrdinary()) {
+            stackMembers = emptyList()
+            stackNote = null
+        }
+        if (active || !collectsOrdinary()) updateFolding()
+        publish()
+        invalidate("notification mode changed")
+    }
+
+    private fun updateFolding() {
+        NumState.setFolding(collectsOrdinary(), notificationDefault)
+    }
 
     /** For the controller: the stack island opens as the stack's list (openStack), no flight. */
     fun foldsNatively(): Boolean = nativeStack
@@ -325,7 +361,8 @@ internal object LockIslands {
     private fun stackFolded(): Boolean = NumState.inNumber ?: (NumState.state() == "NUMBER")
 
     /** The stack island stands for the folded stack right now (NumState's hands-up asks). */
-    fun foldsToCount(): Boolean = nativeStack && (active || spreading) && stackMembers.isNotEmpty()
+    fun foldsToCount(): Boolean = nativeStack && collectsOrdinary() &&
+        (active || spreading) && stackMembers.isNotEmpty()
 
     /**
      * The whole row is out as the lock screen's own cards while the stack is its list (the
@@ -414,7 +451,10 @@ internal object LockIslands {
      * open. The islands put together again without a pipeline run - nothing in the stack changed.
      */
     private fun followStack(why: String) {
-        val out = stackIsOut()
+        // 合并：上游的 arrival 语义 + 我们的 stackIsOut（短暂抖动的折叠不算收起）。
+        val open = !stackFolded()
+        if (!open) endArrival(why)
+        val out = stackIsOut() && !arrivalOut
         if (out != stackOut) {
             stackOut = out
             NumState.trace("$why: island ${if (out) "out" else "in"}")
@@ -491,7 +531,7 @@ internal object LockIslands {
         if (nativeStack) {
             // On for good once the islands have shown (off only with the feature: stopFolding).
             if (value) {
-                NumState.setFolding(true)
+                updateFolding()
                 NumState.foldIfPiled("row showing")
             }
             followStack("row ${if (value) "showing" else "gone"}")
@@ -708,7 +748,7 @@ internal object LockIslands {
                     // Nothing out as the screen goes: the user left the media card away, so the
                     // key that would put it back on the next lock is dropped (2026-11-17).
                     MiniPlayerRuntime.syncMemoryAtScreenOff()
-
+                    endArrival("screen off")
                     // The keyguard locks a moment after the screen goes: once then, once to be sure.
                     for (delay in SCREEN_OFF_READS) main.postDelayed({ invalidate("screen off") }, delay)
                 }
@@ -725,6 +765,9 @@ internal object LockIslands {
         if (hidden) return true
         val entry = args.firstOrNull() ?: return false
         if (!lockedOrLocking(filterObject)) {
+            postsArmed = false
+            applyNotificationDefault = true
+            endArrival("unlocked")
             // Unlocked: what a tap put back is an island again on the next lock screen - all but
             // 高德's, which stays open with its map as the cover stays up.
             clearReleased()
@@ -745,11 +788,15 @@ internal object LockIslands {
         }
         lockedRun = true
         val note = read(entry, redacted(filterObject, entry)) ?: return false
-        if (!note.focus && probeNormalsInStack) return false
+        if (!note.focus && (probeNormalsInStack || !collectsOrdinary())) return false
         // Folded natively, an ordinary notification is read for the stack island and left in
         // the stack: the stack's own fold hides it.
         if (!note.focus && nativeStack) {
+            noteArrival(entry)
             pending[note.key] = note
+            // While new notifications are out on their own, the rest wait in the island: left
+            // out by us, so not weighed for a later filter (dropUnshown would take them for gone).
+            if (arrivalOut && note.key !in arrivalKeys) return true
             // Passed here, it can still be left off the lock screen by a filter after this one:
             // weighed once the run is over (commit), by where the run put it.
             pendingEntries[note.key] = entry
@@ -767,6 +814,49 @@ internal object LockIslands {
         pending[note.key] = note
         return kept
     }
+
+    /**
+     * F1/F7 (the user, 2026-11-20): a notification posted while the lock screen is up shows on
+     * its own as a plain row - the stack's pile with every other ordinary notification left out -
+     * and goes into the stack island only when pulled down (the stack's own fold). Updates of one
+     * already here count only when they alert again (not ongoing, not alert-once).
+     */
+    private val postSeen = HashMap<String, Long>()
+    /** A locked run has filled [postSeen]: what the next one finds new was posted since. */
+    private var postsArmed = false
+    /** New posts not yet shown out, by key: their post time. */
+    private val arrived = HashMap<String, Long>()
+    /** The new notifications out on their own, until pulled down into the island. */
+    private val arrivalKeys = HashSet<String>()
+    @Volatile private var arrivalOut = false
+    fun arrivalShown(): Boolean = arrivalOut
+
+    private fun noteArrival(entry: Any) {
+        val sbn = Xp.getObjectField(entry, "mSbn") as? StatusBarNotification ?: return
+        if (postSeen.size > 300) postSeen.clear()
+        val before = postSeen.put(sbn.key, sbn.postTime)
+        // Posted a while ago: read late (SystemUI starting, a row coming back), not arriving.
+        if (!postsArmed || before == sbn.postTime ||
+            System.currentTimeMillis() - sbn.postTime > ARRIVAL_FRESH_MS) return
+        val quiet = before != null && (sbn.isOngoing ||
+            sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        if (!quiet) arrived[sbn.key] = sbn.postTime
+    }
+
+    private const val ARRIVAL_FRESH_MS = 10_000L
+
+    /** The rest of the ordinary notifications back in the stack. */
+    private fun endArrival(why: String) {
+        if (!arrivalOut) return
+        arrivalOut = false
+        arrivalKeys.clear()
+        NumState.trace("arrival over: $why")
+        main.post { invalidate("arrival over: $why") }
+    }
+
+    private fun screenOn(): Boolean = runCatching {
+        (Main.sAppCtx!!.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+    }.getOrDefault(false)
 
     /** The entry's row is there with its content laid out. Unreadable counts as there. */
     private fun rowInflated(entry: Any): Boolean = runCatching {
@@ -945,6 +1035,15 @@ internal object LockIslands {
         // Only a locked run says what is there: the unlocked ones read nothing.
         if (lockedRun) runCatching { CountdownScene.INSTANCE.onNotes(all) }
             .onFailure { Xp.log("MCIsland: countdown not told: $it") }
+        // Only the island's own: a group's summary, reposted with each child, is never a row here.
+        val fresh = if (postsArmed) arrived.keys.filter { k -> all.any { it.key == k && !it.focus && !it.summary } }.toSet()
+            else emptySet()
+        // A new row is often not in the list yet on its first run (dropUnshown): it waits for the
+        // next one, as long as it is still fresh.
+        arrived.keys.removeAll(fresh)
+        val now = System.currentTimeMillis()
+        arrived.values.removeAll { now - it > ARRIVAL_FRESH_MS }
+        if (lockedRun) postsArmed = true
         lockedRun = false
         // A group shows as its children; its summary only when it has none here.
         val grouped = all.filter { !it.summary && it.group != null }.mapNotNull { it.group }.toSet()
@@ -971,11 +1070,44 @@ internal object LockIslands {
         if (nativeStack) {
             // The stack said nothing yet this lock screen: read where it is (stackIsOut: the
             // NUMBER it passes through on the way into the list is not a fold, and a pipeline run
-            // lands in the middle of that way too).
-            stackOut = stackIsOut()
+            // lands in the middle of that way too), and the new ones out alone are not a fold.
+            stackOut = stackIsOut() && !arrivalOut
             // Not the spread's own run (its focus rows coming in): the stack is on its way to
             // the list, and read as a pile on the way it was folded back (2026-09-30).
-            if (active && !spreading && members.isNotEmpty()) NumState.foldIfPiled("notifications changed")
+            if (fresh.isNotEmpty()) NumState.trace("arrival ${fresh.size} active=$active spread=$spreading " +
+                "n=${members.size} folded=${stackFolded()} on=${screenOn()} out=$arrivalOut")
+            if (foldsOnSwipe()) {
+                if (active && !spreading && members.isNotEmpty() && screenOn()) {
+                    updateFolding()
+                    val target = notificationDefault
+                    if (NumState.state() != target &&
+                        (applyNotificationDefault || fresh.isNotEmpty() && stackFolded())) {
+                        main.post {
+                            if (notificationDefault == target && active && !spreading && screenOn()) {
+                                NumState.goTo(target, why = "lock screen notification default")
+                            }
+                        }
+                    }
+                    applyNotificationDefault = false
+                }
+            } else if (arrivalOut) {
+                // Dismissed, or gone: the rest come back. Another new one joins the ones out.
+                arrivalKeys.retainAll(stackMembers.toSet())
+                if (arrivalKeys.addAll(fresh)) main.post {
+                    invalidate("another new notification out")
+                    main.post { if (stackFolded()) NumState.goTo("STACK", why = "another new notification") }
+                }
+                if (arrivalKeys.isEmpty()) endArrival("its notifications gone")
+            } else if (fresh.isNotEmpty() && active && !spreading && stackFolded() && screenOn()) {
+                arrivalOut = true
+                arrivalKeys.addAll(fresh)
+                // Not from inside the pipeline's run: the rest left out on the next run, and the
+                // stack scrolled to its pile once that one has laid out.
+                main.post {
+                    invalidate("new notification out alone")
+                    main.post { NumState.goTo("STACK", why = "new notification") }
+                }
+            } else if (active && !spreading && members.isNotEmpty()) NumState.foldIfPiled("notifications changed")
         }
         publish()
     }
@@ -1155,7 +1287,12 @@ internal object LockIslands {
                 val state = NumState.state()
                 notificationArtworkState = state
                 val busy = NumState.busy()
-                val list = notificationArtworkNavigation.listOpen(open, state, busy, towardList)
+                // A new notification out on its own is the pile, not the list (one row reads as
+                // LIST): the cover makes room as for the pile instead of turning thumbnail.
+                val list = notificationArtworkNavigation.listOpen(open,
+                    if (arrivalOut && state == "LIST") "STACK" else state, busy,
+                    towardList && !arrivalOut && (state == "LIST" || NotificationArtworkPolicy.pastHalfway(
+                        position, NumState.scrollTo("STACK"), NumState.listScroll())))
                 val moving = notificationArtworkTouching || busy || now < artworkMotionUntil
                 val settled = !moving && ClockCollapse.phase() != ClockCollapse.Phase.ENTER
                 Main.notificationListArtwork(list, stackMembers.size, settled)
@@ -1198,7 +1335,9 @@ internal object LockIslands {
         // Spread out, the count stays hidden too: the row folding back comes into its place. So
         // with the stack opened its own way: the pill now grows back in from nothing, and the
         // count line showed through ("2 notifications") until it had (recording 2026-10-24).
-        if (nativeStack) NumState.hideCount(spreading || active && stackNote != null)
+        if (nativeStack) {
+            NumState.hideCount(collectsOrdinary() && (spreading || active && stackNote != null))
+        }
         // A package's own island stays at the head of the row while it has notifications - the
         // user asked for it to keep the top place unless they switch to another island - and it
         // goes while the whole list is out, where its rows are the list's and a pill of its own

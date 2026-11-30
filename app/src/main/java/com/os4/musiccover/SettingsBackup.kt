@@ -26,11 +26,13 @@ object SettingsBackup {
     private const val KEY_CLOCK_SIZE = "clockSizeFraction"
     private const val KEY_CARD_TITLE_TAP = "cardTitleTap"
     private const val KEY_HIDE_FINGERPRINT = "hideFingerprint"
+    private const val KEY_LOCK_ISLAND = "lockIsland"
     private const val KEY_FOD_AFTER_FACE = "fingerprintAfterFace"
     private const val KEY_COVER_FLIP = "coverFlip"
     private const val KEY_GLOW_DRIFT = "glowDrift"
     private const val KEY_MESH_BACKDROP = "meshBackdrop"
     private const val KEY_DEPTH_OPEN = "depthLimitRemoved"
+    private const val KEY_CLOCK_BESIDE_DATE = "clockBesideDate"
     private const val KEY_FORCE_COLON = "forceClockColon"
     private const val KEY_MEDIA_BAR_GLOW = "mediaBarGlow"
     private const val KEY_LYRICS_KEEP_ON = "lyricsKeepOn"
@@ -77,6 +79,7 @@ object SettingsBackup {
         }
     }
     private const val KEY_LYRICS_ALIGN = "lyricsAlignment"
+    private const val KEY_LYRICS_TRANSLATION_SIZE = "lyricsTranslationSizeSp"
     private const val KEY_FP_AVOID = "fingerprintAvoid"
     private const val KEY_MINI = "lockscreenMiniPlayer"
 
@@ -103,10 +106,12 @@ object SettingsBackup {
             if (module.clockSize > 0f) json.put(KEY_CLOCK_SIZE, module.clockSize.toDouble())
             json.put(KEY_CARD_TITLE_TAP, module.mcTitleTap)
             json.put(KEY_HIDE_FINGERPRINT, module.hideFingerprint)
+            json.put(KEY_LOCK_ISLAND, module.lockIsland)
             json.put(KEY_FOD_AFTER_FACE, module.fodAfterFace)
             json.put(KEY_COVER_FLIP, module.coverFlip)
             json.put(KEY_GLOW_DRIFT, module.glowDrift)
             json.put(KEY_MESH_BACKDROP, module.meshBackdrop)
+            json.put(KEY_CLOCK_BESIDE_DATE, module.clockBesideDate)
             json.put(KEY_FORCE_COLON, module.forceColon)
             json.put(KEY_DEPTH_OPEN, module.depthOpen)
             json.put(KEY_MEDIA_BAR_GLOW, module.mediaBarGlow)
@@ -130,6 +135,7 @@ object SettingsBackup {
             json.put(KEY_LYRICS_SEARCH, module.lyricsSearchMode)
             writeLyricProviders(json, module)
             json.put(KEY_LYRICS_ALIGN, module.lyricsAlign)
+            json.put(KEY_LYRICS_TRANSLATION_SIZE, module.lyricsTranslationSizeSp.toDouble())
             json.put(KEY_FP_AVOID, module.fpAvoid)
             json.put("mediaCardCustomization", JSONObject(module.mediaCardConfig))
             json.put(KEY_MINI, JSONObject(module.miniConfig))
@@ -168,6 +174,9 @@ object SettingsBackup {
             if (obj.has(KEY_HIDE_FINGERPRINT)) {
                 ModuleBridge.setHideFingerprint(context, obj.getBoolean(KEY_HIDE_FINGERPRINT))
             }
+            if (obj.has(KEY_LOCK_ISLAND)) {
+                ModuleBridge.setLockIsland(context, obj.getBoolean(KEY_LOCK_ISLAND))
+            }
             if (obj.has(KEY_FOD_AFTER_FACE)) {
                 ModuleBridge.setFodAfterFace(context, obj.getBoolean(KEY_FOD_AFTER_FACE))
             }
@@ -179,6 +188,9 @@ object SettingsBackup {
             }
             if (obj.has(KEY_MESH_BACKDROP)) {
                 ModuleBridge.setMeshBackdrop(context, obj.getBoolean(KEY_MESH_BACKDROP))
+            }
+            if (obj.has(KEY_CLOCK_BESIDE_DATE)) {
+                ModuleBridge.setClockBesideDate(context, obj.getBoolean(KEY_CLOCK_BESIDE_DATE))
             }
             if (obj.has(KEY_FORCE_COLON)) {
                 ModuleBridge.setForceColon(context, obj.getBoolean(KEY_FORCE_COLON))
@@ -242,6 +254,9 @@ object SettingsBackup {
             }
             if (obj.has(KEY_LYRICS_ALIGN)) {
                 ModuleBridge.setLyricsAlign(context, obj.getInt(KEY_LYRICS_ALIGN))
+            }
+            if (obj.has(KEY_LYRICS_TRANSLATION_SIZE)) {
+                ModuleBridge.setLyricsTranslationSize(context, obj.getDouble(KEY_LYRICS_TRANSLATION_SIZE).toFloat())
             }
             if (obj.has(KEY_ISLAND_IPHONE_GESTURES)) {
                 ModuleBridge.setIslandIphoneGestures(context, obj.getBoolean(KEY_ISLAND_IPHONE_GESTURES))

@@ -34,10 +34,17 @@ import android.os.Parcel
  * is on (1 or 0), after the lines so an extension that stops reading there still parses. An
  * empty set means none.
  *
- * Only the extension signed like this module is served.
+ * Only an extension signed like this module is served: HyperImmersive, which asks from its own
+ * process, or HyperRear, whose card runs inside the rear screen's launcher and asks from there.
+ *
+ * shortcut: one sink at a time, the latest asker's; StandBy and the rear card both open would take
+ * it in turns. Keep a sink per extension if that ever matters.
  */
 object ExtensionSpectrum {
     const val PKG = "com.yzc26623.HyperImmersive"
+    const val REAR_PKG = "com.yzc26623.HyperRear"
+    /** The process HyperRear's requests come from. */
+    const val REAR_HOST = "com.xiaomi.subscreencenter"
     private const val TX_LEVELS = IBinder.FIRST_CALL_TRANSACTION
     private const val TX_BACKDROP = IBinder.FIRST_CALL_TRANSACTION + 1
     private const val TX_LYRICS = IBinder.FIRST_CALL_TRANSACTION + 2
@@ -55,20 +62,21 @@ object ExtensionSpectrum {
     private val levels = FloatArray(5)
     @Volatile private var sink: IBinder? = null
     private var lease: AudioSpectrumCapture.Lease? = null
-    private var verified: Boolean? = null
+    private val verified = HashMap<String, Boolean>()
     private var frames = 0L
     private val expire = Runnable { stop("no repeat") }
 
     @JvmStatic
-    fun handle(context: Context, intent: Intent) {
-        if (verified == null) {
-            verified = runCatching {
-                context.packageManager.checkSignatures(BuildConfig.APPLICATION_ID, PKG) ==
+    fun handle(context: Context, intent: Intent, sender: String?) {
+        val ext = if (sender == REAR_HOST) REAR_PKG else PKG
+        val ok = verified.getOrPut(ext) {
+            runCatching {
+                context.packageManager.checkSignatures(BuildConfig.APPLICATION_ID, ext) ==
                     PackageManager.SIGNATURE_MATCH
             }.getOrDefault(false)
         }
-        if (verified != true) {
-            Xp.log(TAG + "refused: $PKG is not signed like this module")
+        if (!ok) {
+            Xp.log(TAG + "refused: $ext is not signed like this module")
             return
         }
         when (intent.getStringExtra("do")) {
@@ -89,6 +97,8 @@ object ExtensionSpectrum {
                 top = it.first; bottom = it.second
             }
             if (sink != null) {
+                // Nothing lit to draw on (screen off or AOD, rear screen off): no work, check back slowly.
+                if (!litDisplay()) { main.postDelayed(this, 1_000L); return }
                 artFromSession()
                 pushBackdrop()
                 pushLyrics()
@@ -106,10 +116,16 @@ object ExtensionSpectrum {
         sink = b
         // Audio visualization off in HMC-E: no capture for the extension either. Told once per
         // repeat, so it hides its bars; turned back on, the next repeat starts the capture.
-        if (!MediaCardRuntime.visualizerOn()) {
+        // The extension keeps asking with every display off too; the capture costs a few percent
+        // of a core and its frames go nowhere, so it waits for a repeat while a screen is lit.
+        val lit = litDisplay()
+        if (!MediaCardRuntime.visualizerOn() || !lit) {
             java.util.Arrays.fill(levels, 0f)
-            push()
-            if (lease != null) worker.post { lease?.release(); lease = null; spectrum.reset() }
+            if (lit) push()
+            if (lease != null) {
+                if (!lit) Xp.log(TAG + "paused, no display lit")
+                worker.post { lease?.release(); lease = null; spectrum.reset() }
+            }
             return
         }
         if (lease != null) return
@@ -266,6 +282,12 @@ object ExtensionSpectrum {
             p.recycle()
         }
     }
+
+    /** A display fully on, not dozing: the main screen, or the rear one the HyperRear card shows on. */
+    private fun litDisplay(): Boolean = runCatching {
+        val dm = Main.sAppCtx.getSystemService(android.hardware.display.DisplayManager::class.java)
+        dm.displays.any { it.state == android.view.Display.STATE_ON }
+    }.getOrDefault(true)
 
     @JvmStatic
     fun describe(): String = "extSpectrum sink=${sink != null} lease=${lease != null} frames=$frames"

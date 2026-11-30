@@ -98,9 +98,39 @@ internal object NumState {
                 out
             }
         }.onFailure { Xp.log("MCNum: hands-up unhookable: $it") }
+        // Pill only: a finger down where the "N notifications" line was is not the stack's. Read
+        // from the device's NotificationNumStateAreaTouchHandler: initOnDown marks the touch as
+        // the stack's, and a swipe up from there opened the list instead of unlocking (B8).
+        runCatching {
+            val handler = Xp.findClass("com.miui.systemui.notification.view.NotificationNumStateAreaTouchHandler", classLoader)
+            Xp.hookAll(handler, "initOnDown") { chain ->
+                val result = chain.proceed()
+                if (folding && MiniPlayerRuntime.pillOnlyNotifications()) {
+                    Xp.setBooleanField(chain.thisObject, "isDownInNumStateArea", false)
+                }
+                result
+            }
+        }.onFailure { Xp.log("MCNum: num state touch unhookable: $it") }
         // Wake on actual native scrolling, including STACK <-> LIST without number-state callbacks.
         runCatching {
             val stack = Xp.findClass("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout", classLoader)
+            // Pill only, part two: folded into the island the stack is not always in its NUMBER
+            // state, and then it scrolls under any finger itself (setOwnScrollYByAnimOrDrag from
+            // customOverScrollBy, traced 2026-11-16) - the swipe up under the sensor opened the
+            // list instead of unlocking. A finger down on nothing shown is not the stack's then;
+            // one on a row or card still on screen (the media card) stays its own.
+            var blocked = false
+            Xp.hookAll(stack, "dispatchTouchEvent") { chain ->
+                val ev = chain.args.firstOrNull() as? android.view.MotionEvent
+                if (ev != null && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    blocked = folding && MiniPlayerRuntime.pillOnlyNotifications() && Main.onKeyguardNow() &&
+                        LockIslands.stackInIsland() && !onShownChild(chain.thisObject as ViewGroup, ev.y)
+                }
+                if (!blocked || ev == null) return@hookAll chain.proceed()
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                    ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) blocked = false
+                false
+            }
             for (name in listOf("setOwnScrollY", "setOverScrolledPixels")) {
                 runCatching {
                     Xp.hookAll(stack, name) { chain ->
@@ -122,14 +152,29 @@ internal object NumState {
         }.onFailure { Xp.log("MCNum: artwork motion hooks unavailable: $it") }
     }
 
+    /**
+     * A child of the stack drawn at [y]: shown, not faded out, its actual height covering it.
+     * A row in the island keeps alpha 1: it is hidden by its transitionAlpha (ours) or by the
+     * fold's numStateAlpha on its injector.
+     */
+    private fun onShownChild(stack: ViewGroup, y: Float): Boolean = (0 until stack.childCount).any { i ->
+        val v = stack.getChildAt(i)
+        val h = (runCatching { Xp.callMethod(v, "getActualHeight") }.getOrNull() as? Int) ?: v.height
+        val folded = runCatching {
+            (Xp.getObjectField(Xp.callMethod(v, "getInjector"), "numStateAlpha") as Float) <= 0.01f
+        }.getOrDefault(false)
+        v.visibility == View.VISIBLE && v.alpha > 0.01f && v.transitionAlpha > 0.01f && !folded &&
+            y >= v.y && y < v.y + h
+    }
+
     fun addListener(l: (Boolean) -> Unit) { listeners.addIfAbsent(l) }
 
     /** The islands take over the ordinary notifications' folding, or give it back. */
-    fun setFolding(on: Boolean) {
-        if (!available || folding == on) return
+    fun setFolding(on: Boolean, defaultState: String = "NUMBER") {
+        if (!available || folding == on && (!on || forcedDefault == defaultState)) return
         folding = on
         trace("folding=$on")
-        forceDefault(on)
+        forceDefault(on, defaultState)
         if (!on) hideCount(false)
     }
 
@@ -235,7 +280,7 @@ internal object NumState {
             // The wake reads the stack's default from the model's flow, and folding was turned on
             // only once: leaving the flow as it was meant the next wake opened the list anyway
             // (2026-11-16). Put it at what the user just chose.
-            runCatching { forceDefault(true) }
+            runCatching { forceDefault(true, "NUMBER") }
         }
     }
 
@@ -302,6 +347,7 @@ internal object NumState {
             trace("hands up with the row going home: folded ($target -> $number)")
             return number
         }
+        if (LockIslands.foldsOnSwipe() && !MiniPlayerRuntime.stackPulledDown) return null
         val stack = (Xp.callMethod(strategy("stackStrategy"), "calculateTargetYPosition", info) as Number).toFloat()
         if (kotlin.math.abs(stack - target) >= 1f && !pileAt(model, info, target)) return null
         // Swiped up, it is the list being opened: with one notification the list rests where the
@@ -318,6 +364,8 @@ internal object NumState {
             trace("MCNum: hands up left open (just opened by the user)")
             return null
         }
+        // 上游 v1.1：允许底部堆叠且栈就是 LIST ⇒ 停在堆叠，不要折回岛。
+        if (LockIslands.allowsBottomStack() && state() == "LIST") return stack
         val number = number()
         trace("hands up at the pile: folded instead ($target -> $number)")
         trace("MCNum: hands up folded instead (target=$target -> $number)")
@@ -548,26 +596,27 @@ internal object NumState {
      * and not the rows. Given back, the setting's own value again. A change of the setting
      * while folding sets it back to the setting's, until the islands next turn this on.
      */
-    private var forcedDefault = false
+    private var forcedDefault: String? = null
 
     private fun defaultFlow(): Any? = runCatching {
         val repo = Xp.getObjectField(model() ?: return null, "settingsRepository")
         Xp.getObjectField(Xp.getObjectField(repo, "defaultState"), "\$\$delegate_0")
     }.getOrNull()
 
-    private fun forceDefault(on: Boolean) {
+    private fun forceDefault(on: Boolean, defaultState: String) {
         runCatching {
             val flow = defaultFlow() ?: return
             val model = model() ?: return
             if (on) {
-                // The wake's default is the state the user left the stack in (2026-11-16).
-                val remembered = if (rememberedOpen()) "LIST" else "NUMBER"
+                // 合并：优先用「用户上次把栈留在什么状态」（本站 2026-11-16 的记忆），
+                // 记忆里没有"打开过"时回落到上游传进来的 defaultState（锁屏通知默认态设置）。
+                val remembered = if (rememberedOpen()) "LIST" else defaultState
                 Xp.callMethod(flow, "setValue", stateConst(model, remembered))
-                forcedDefault = true
+                forcedDefault = remembered
                 trace("default $remembered (in memory)")
                 trace("MCNum: default " + remembered + " (in memory)")
-            } else if (forcedDefault) {
-                forcedDefault = false
+            } else if (forcedDefault != null) {
+                forcedDefault = null
                 val setting = android.provider.Settings.System.getInt(
                     (Main.sAppCtx ?: return).contentResolver, "default_keyguard_notif_state", 2)
                 val name = when (setting) { 3 -> "NUMBER"; 1 -> "LIST"; else -> "STACK" }
@@ -585,7 +634,7 @@ internal object NumState {
     @Volatile private var lastFoldAsk = 0L
 
     fun foldIfPiled(why: String) {
-        if (!folding) return
+        if (!folding || LockIslands.foldsOnSwipe()) return
         // The notifications change several times in a row while the stack settles: one check is
         // enough, and each one costs a state read and a scroll query (2026-11-17).
         val nowMs = SystemClock.uptimeMillis()
@@ -600,9 +649,11 @@ internal object NumState {
     private const val FOLD_SETTLE_MS = 350L
 
     private val foldCheck = Runnable {
-        if (!folding || !LockIslands.foldsToCount()) return@Runnable
+        if (!folding || !LockIslands.foldsToCount() || LockIslands.foldsOnSwipe()) return@Runnable
+        // A new notification's pile stays until the user pulls it down.
+        if (LockIslands.arrivalShown()) return@Runnable
         // The list the spread opened, passing through the pile on its way: not folded back.
-        if (LockIslands.keepsPileOnFold()) return@Runnable
+        if (LockIslands.keepsPileOnFold() || LockIslands.allowsBottomStack()) return@Runnable
         if (LockIslands.spreadingNow()) { trace("pile check skipped: spread ($foldWhy)"); return@Runnable }
         if (busy()) { foldIfPiled(foldWhy); return@Runnable }
         trace("fold check why=" + foldWhy + " state=" + state()

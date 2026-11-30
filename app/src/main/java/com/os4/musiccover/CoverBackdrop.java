@@ -40,6 +40,7 @@ final class CoverBackdrop {
 
     static void sync(boolean force) {
         syncClock();
+        TinyTemplate.sync();
         updateDim();
         boolean wallpaper = nativeWallpaperScene();
         if (force || wallpaper != nativeWallpaper) {
@@ -59,10 +60,22 @@ final class CoverBackdrop {
                     ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
     }
 
-    /** A lyricless compact player leaves the native wallpaper and clock unobstructed. */
-    private static void syncClock() {
+    private static boolean compactPlayer() {
+        return LockLyrics.playerPage() && !LockLyrics.wantsAttached();
+    }
+
+    static boolean compactClockResting() {
+        return Main.sClockBesideDate && hidden() && compactPlayer();
+    }
+
+    static boolean blurredCompactPlayer() {
+        return !hidden() && compactPlayer();
+    }
+
+    /** The compact player can hand back the clock independently of its backdrop. */
+    static void syncClock() {
         if (!Main.coverModeOn()) return;
-        boolean nativeScene = nativeWallpaperScene();
+        boolean nativeScene = nativeWallpaperScene() || compactClockResting();
         boolean held = LockHold.heldBy(LockHold.Owner.COVER);
         if (nativeScene && held) {
             LockHold.give(LockHold.Owner.COVER, Main.screenOnCached());
