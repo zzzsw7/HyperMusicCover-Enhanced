@@ -73,6 +73,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var travel = 0f
     private var sweepMs = 0L
     private var startedAt = 0L
+    private var lastOffset = -1f
     private var lastText: String? = null
     private var bandReadAt = 0L
     private var bandRead: Float? = null
@@ -162,6 +163,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
 
     private fun start() {
         if (startedAt == 0L) startedAt = SystemClock.uptimeMillis()
+        lastOffset = -1f
         sweep.invalidateSelf()
         if (ticking) return
         ticking = true
@@ -174,7 +176,13 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
                 ticking = false
                 return
             }
-            sweep.invalidateSelf()
+            // Only a moved line is worth a frame: the rests at either end of a sweep would
+            // otherwise redraw the whole lock screen for nothing.
+            val offset = offset()
+            if (offset != lastOffset) {
+                lastOffset = offset
+                sweep.invalidateSelf()
+            }
             view.postOnAnimation(this)
         }
     }
