@@ -53,7 +53,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         fun of(view: TextView, name: String): MediaTextMarquee =
             instances.getOrPut(view) { MediaTextMarquee(view, name) }
 
-        fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
+        @JvmStatic fun describeAll(): String = instances.values.joinToString("; ") { it.describe() }
 
         /** The band's default share of the label's box; symmetric insets of half of the rest. */
         private const val BAND = 0.62f
@@ -155,6 +155,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         val at = IntArray(2).also { view.getLocationOnScreen(it) }
         return "$name@${Integer.toHexString(System.identityHashCode(view))}" +
             " w=${view.width} h=${view.height} at=${at[0]},${at[1]}" +
+            " lp=${view.layoutParams?.width}x${view.layoutParams?.height}" +
+            " parent=${view.parent?.javaClass?.simpleName}" +
             " pad=${view.paddingLeft},${view.paddingRight} gravity=${view.gravity}" +
             " shown=${view.isShown} alpha=${view.alpha} ell=${view.ellipsize} sel=${view.isSelected}" +
             " box=${boxOf()} pin=$pinnedBox maxW=${view.maxWidth} line=${lineWidth().toInt()}" +

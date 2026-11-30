@@ -3384,6 +3384,10 @@ public class Main extends XposedModule {
                         setResultData(MediaCardRuntime.describe());
                     } else if ("scrollprobe".equals(op)) {
                         setResultData(scrollProbe());
+                    } else if ("scrolllabels".equals(op)) {
+                        // Kept apart from `mediastate`: that one is long enough to be truncated, and
+                        // this is the only line wanted while tuning the band.
+                        setResultData(MediaTextMarquee.describeAll());
                     } else if ("minicfg".equals(op)) {
                         MiniPlayerRuntime.applyConfig(c, i.getStringExtra("json"));
                         saveState();
