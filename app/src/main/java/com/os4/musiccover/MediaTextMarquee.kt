@@ -67,10 +67,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         private const val MIN_SWEEP_MS = 1400L
         private const val MAX_SWEEP_MS = 9000L
         private const val PROP = "debug.musiccover.scroll_band"
-        /** How long the glide of a jumped label takes to land. */
-        private const val GLIDE_MS = 200f
-        /** A move this big between two passes is a jump, not an animation. */
-        private const val JUMP_PX = 72f
+        /** How quickly the drawn line's own position is followed (first-order low-pass). */
+        private const val FOLLOW_TAU = 0.06f
     }
 
     private val band = Rect()
@@ -93,12 +91,6 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     private var lastAwake = false
     private var lastShown = false
     private var lastState: String? = null
-    /** The card's own jump on these lines, and the glide that hides it. */
-    private var glideFrom = 0f
-    private var glideStartAt = 0L
-    private var appliedGlide = 0f
-    private var lastPlacedLeft = Int.MIN_VALUE
-    private var lastPlacedAt = 0L
 
     private val sweep = object : Drawable() {
         override fun draw(canvas: Canvas) {
@@ -156,47 +148,41 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
                 + " (enabled=$enabled running=$running box=$box line=${width.toInt()}"
                 + " band=$bandWidth w=${view.width} x=${view.translationX})")
         }
-        // The card moves these two lines itself, in one frame, when the cover takes over: measured
-        // translation 9 -> 262 with the box also moving 293 -> 546 in a single pass. That is the
-        // jump the user sees, and it is not the offset `Main.alignCardTextLeft` smooths - it lands
-        // on a different copy of the text. So the labels the card DRAWS get a glide of their own,
-        // applied on top of whatever translation the card asks for (2026-11-30).
-        if (enabled) glidePlacement()
+        // The card moves these two lines itself when the cover takes over, and it does it in one
+        // pass (measured: translation 9 -> 262 while the box went 293 -> 546). Those are not the
+        // views `Main.alignCardTextLeft` drives, so its smoothing never sees them. The labels the
+        // card DRAWS are therefore followed here: where the line lands is low-passed over ~60ms,
+        // and the translation handed to the view is whatever keeps it on that path - so a snap
+        // becomes a ~150ms slide, and a motion the card is already animating only lags a little
+        // (2026-11-30).
+        if (enabled) followPlacement()
     }
 
-    /** Fraction of a jump still being compensated, 0 when settled. */
-    private fun glideSize(): Float {
-        if (glideStartAt == 0L) return 0f
-        val t = (SystemClock.uptimeMillis() - glideStartAt).toFloat() / GLIDE_MS
-        if (t >= 1f) {
-            glideStartAt = 0L
-            return 0f
-        }
-        val left = 1f - t
-        return glideFrom * left * left * left
-    }
+    private var smoothedAt = 0L
+    private var smoothedVisible = 0f
+    private var applied = 0f
 
-    private fun glidePlacement() {
+    private fun followPlacement() {
         val at = IntArray(2).also { view.getLocationOnScreen(it) }
         val now = SystemClock.uptimeMillis()
-        // Where the card put it: our own glide taken back out of what is on screen.
-        val placed = at[0] - appliedGlide.roundToInt()
-        if (lastPlacedLeft != Int.MIN_VALUE && now - lastPlacedAt <= 120L) {
-            val moved = placed - lastPlacedLeft
-            if (kotlin.math.abs(moved) >= JUMP_PX) {
-                glideFrom = -moved.toFloat()
-                glideStartAt = now
-                Xp.log("MCGeom: $name jump=$moved px -> gliding ${GLIDE_MS}ms")
-            }
-        }
-        lastPlacedLeft = placed
-        lastPlacedAt = now
         val current = view.translationX
-        val cardTx = current - appliedGlide
-        val glide = glideSize()
-        appliedGlide = glide
-        val want = cardTx + glide
-        if (current != want) view.translationX = want
+        // The translation the card asked for, with our own share taken back out.
+        val cardTranslation = current - applied
+        val boxLeft = at[0] - cardTranslation - applied
+        val target = boxLeft + cardTranslation
+        val dt = ((now - smoothedAt).coerceIn(0L, 120L)) / 1000f
+        smoothedAt = now
+        if (dt <= 0f) {
+            smoothedVisible = target
+        } else {
+            val alpha = 1f - kotlin.math.exp(-dt / FOLLOW_TAU)
+            smoothedVisible += (target - smoothedVisible) * alpha
+            if (kotlin.math.abs(target - smoothedVisible) < 0.5f) smoothedVisible = target
+        }
+        val want = smoothedVisible - boxLeft
+        applied = want - cardTranslation
+        // One pixel is the resolution of the position being read; chasing it would redraw forever.
+        if (kotlin.math.abs(current - want) >= 1f) view.translationX = want
     }
 
     fun describe(): String {
