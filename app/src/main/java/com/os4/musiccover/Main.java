@@ -3315,6 +3315,10 @@ public class Main extends XposedModule {
                                 + "\n" + ExtensionSpectrum.describe());
                     } else if ("mediastate".equals(op)) {
                         setResultData(MediaCardRuntime.describe());
+                    } else if ("inval".equals(op)) {
+                        int ms = i.getIntExtra("ms", 0);
+                        if (ms > 0) InvalidateProbe.arm(ms);
+                        setResultData(InvalidateProbe.report());
                     } else if ("minicfg".equals(op)) {
                         MiniPlayerRuntime.applyConfig(c, i.getStringExtra("json"));
                         saveState();
