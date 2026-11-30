@@ -5,7 +5,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** An optional extension's GitHub releases. Prereleases count: these extensions are experimental. */
-internal open class ExtensionRelease(val PACKAGE: String, private val name: String) {
+internal open class ExtensionRelease(val PACKAGE: String, private val name: String, private val repo: String = "Lewewe/$name") {
     /** [notes]: every published version's notes, newest first, for the changelog. */
     data class Release(val version: String, val asset: GithubAsset, val notes: List<Pair<String, String>> = emptyList()) {
         /** What changed since [installed], in the same stacked shape as the module's own changelog. */
@@ -16,7 +16,7 @@ internal open class ExtensionRelease(val PACKAGE: String, private val name: Stri
     }
 
     /** Newest first. Not /releases/latest: that skips prereleases, and every release so far is one. */
-    val releasesPage = "https://github.com/Lewewe/$name/releases"
+    val releasesPage = "https://github.com/$repo/releases"
 
     fun installedVersion(context: android.content.Context): String? = try {
         context.packageManager.getPackageInfo(PACKAGE, 0).versionName
@@ -36,7 +36,7 @@ internal open class ExtensionRelease(val PACKAGE: String, private val name: Stri
     }
 
     suspend fun latest(): Release = withContext(Dispatchers.IO) {
-        val connection = HttpCall("https://api.github.com/repos/Lewewe/$name/releases?per_page=20", 15_000)
+        val connection = HttpCall("https://api.github.com/repos/$repo/releases?per_page=20", 15_000)
             .open("application/vnd.github+json")
         try {
             check(connection.responseCode == 200) { "GitHub HTTP ${connection.responseCode}" }
@@ -54,7 +54,7 @@ internal open class ExtensionRelease(val PACKAGE: String, private val name: Stri
                     val assetName = asset.optString("name")
                     val url = asset.optString("browser_download_url")
                     if (assetName.matches(Regex("$name-[A-Za-z0-9._-]+\\.apk"))
-                        && url.startsWith("https://github.com/Lewewe/$name/releases/download/")) {
+                        && url.startsWith("https://github.com/$repo/releases/download/")) {
                         return@withContext Release(release.getString("tag_name").removePrefix("v"), GithubAsset(assetName, url), notes)
                     }
                 }
@@ -70,4 +70,4 @@ internal object HyperCanvasRelease : ExtensionRelease("com.yzc26623.HyperCanvas"
 
 internal object HyperImmersiveRelease : ExtensionRelease("com.yzc26623.HyperImmersive", "HyperImmersive")
 
-internal object HyperRearRelease : ExtensionRelease("com.yzc26623.HyperRear", "HyperRear")
+internal object HyperRearRelease : ExtensionRelease("com.yzc26623.HyperRear", "HyperRear", "zzzsw7/HyperRear")

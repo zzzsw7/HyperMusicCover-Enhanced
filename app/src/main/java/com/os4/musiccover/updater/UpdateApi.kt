@@ -26,7 +26,7 @@ import java.security.MessageDigest
  * treats a question the module did not answer.
  */
 
-private const val REPO = "Lewewe/HyperMusicCover-Enhanced"
+private const val REPO = "zzzsw7/HyperMusicCover-Enhanced"
 private const val RELEASES_LIST = "https://api.github.com/repos/$REPO/releases"
 
 /**
@@ -305,13 +305,20 @@ object UpdateApi {
         val apk = releaseApk(release)
         return Release(
             versionName = release.tagName.removePrefix("v"),
-            versionCode = (major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()) * 1000 +
-                (revision.toIntOrNull() ?: 0),
+            // 本仓库的构建版本号是 10101400+run，比 tag 折算出来的大得多；release 正文里写
+            // `versionCode: N` 时以它为准，这样同一个 tag 重新构建也能被认作更新。
+            versionCode = explicitVersionCode(release.body)
+                ?: ((major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()) * 1000 +
+                    (revision.toIntOrNull() ?: 0)),
             notes = release.body.trim(),
             apkUrl = apk?.url,
             releaseUrl = release.htmlUrl,
         )
     }
+
+    /** A `versionCode: 10101625` line in the release body, if the release carries one. */
+    private fun explicitVersionCode(body: String): Int? =
+        Regex("(?m)^\\s*versionCode\\s*:\\s*(\\d{1,12})\\s*$").find(body)?.groupValues?.get(1)?.toIntOrNull()
 
     /** Match the fork's published asset name without selecting an upstream APK by accident. */
     internal fun releaseApk(release: GithubRelease): GithubAsset? =

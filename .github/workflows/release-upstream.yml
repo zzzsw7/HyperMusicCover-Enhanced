@@ -1,0 +1,103 @@
+name: Release on upstream release
+
+# 上游发版后自动构建并在这里发一个 release：home 页的更新检查读的是本仓库的 releases，
+# 所以上游一发版，这里就有同名 tag 的构建可用。
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-upstream
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Fetch hyper-canvas
+        run: |
+          rmdir hyper-canvas 2>/dev/null || true
+          git clone --depth 1 https://github.com/Lewewe/HyperCanvas.git hyper-canvas
+          ls hyper-canvas | head
+
+      - name: Find upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(curl -sS https://api.github.com/repos/Lewewe/HyperMusicCover-Enhanced/releases/latest \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('tag_name',''))")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -z "$TAG" ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=0" >> "$GITHUB_OUTPUT"
+          fi
+          echo "upstream=$TAG"
+
+      - uses: actions/setup-java@v4
+        if: steps.upstream.outputs.skip == '0'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        if: steps.upstream.outputs.skip == '0'
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKM="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+
+      - name: Build release
+        if: steps.upstream.outputs.skip == '0'
+        id: build
+        env:
+          SIGNING_STORE_FILE: ci/debug.keystore
+          SIGNING_STORE_PASSWORD: android
+          SIGNING_KEY_ALIAS: androiddebugkey
+          SIGNING_KEY_PASSWORD: android
+          MC_CODE: ${{ github.run_number }}
+        run: |
+          # 版本号跟着本仓库的 run_number 走；release 正文里写同一个值，
+          # app 的更新检查优先读它（见 UpdateApi.parseRelease）。
+          CODE=$((10101400 + MC_CODE))
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -PmcVersionCode="$CODE" \
+            -PmcVersionName="en.$MC_CODE"
+
+      - name: Prepare asset
+        if: steps.upstream.outputs.skip == '0'
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk \
+             "out/HyperMusicCover-Enhanced-${{ steps.upstream.outputs.tag }}.apk"
+          ls -l out
+
+      - name: Publish release
+        if: steps.upstream.outputs.skip == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+          CODE: ${{ steps.build.outputs.code }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes "Built by this fork from upstream $TAG.
+
+          versionCode: $CODE" \
+            "out/HyperMusicCover-Enhanced-$TAG.apk"
