@@ -306,7 +306,7 @@ object MediaCardRuntime {
     }
 
     @JvmStatic fun describe(): String = states.values.flatten().joinToString("\n") {
-        "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()}"
+        "${it.scope} theme=${setting(it.scope, "theme")} materialCount=${materials.size} clip=${it.overlay?.clipToOutline} attached=${it.album.isAttachedToWindow} shown=${it.album.isShown} background=${setting(it.scope, "background")} flow=${setting(it.scope, "flow")} cover=${setting(it.scope, "cover")} overlay=${it.overlay != null} rotation=${it.rotation?.isRunning == true} token=${it.requestToken.hashCode()} geometry=${it.geometryReport()} scroll=[${it.scrollReport()}]"
     }
 
     private fun configureLayout(owner: Any) {
@@ -354,7 +354,7 @@ object MediaCardRuntime {
         private val hidden = WeakHashMap<View, Int>()
         private val textColors = WeakHashMap<TextView, ColorStateList>()
         private val scrollingText = listOf("titleText", "artistText").mapNotNull {
-            (field(holder, it) as? TextView)?.let(::MediaTextMarquee)
+            (field(holder, it) as? TextView)?.let { view -> MediaTextMarquee(view, it) }
         }
         private val imageColors = WeakHashMap<ImageView, ColorStateList?>()
         private var seekColors: Array<ColorStateList?>? = null
@@ -383,6 +383,10 @@ object MediaCardRuntime {
             fun bounds(v: View?) = if (v == null) "none" else "${v.javaClass.simpleName}:${v.width}x${v.height},layout=${v.layoutParams?.width}x${v.layoutParams?.height},clip=${v.clipBounds}"
             return "native[${bounds(background)}],custom[${bounds(overlay)}],progress[${bounds(field(holder, "seekBar") as? View)}]"
         }
+
+        /** The scrolling labels' geometry and band, for `op mediastate`. */
+        fun scrollReport(): String = if (scrollingText.isEmpty()) "no labels"
+            else scrollingText.joinToString("; ") { it.describe() }
 
         private fun syncBackgroundGeometry() {
             val bg = background ?: return
@@ -672,6 +676,11 @@ object MediaCardRuntime {
             !sleeping && Main.screenOnCached())
 
         private fun updateScrollingText() {
+            // The sweep is [MediaTextMarquee]'s own (2026-11-30): the native marquee drew an
+            // over-long line from the box's left edge, which pulled this card's centred title off
+            // centre the moment the screen came on. Ours sweeps the line left through a
+            // symmetrically narrowed band in the middle of the label, so the switch works here as
+            // well as in the capsule and the text stays where the card centres it.
             val enabled = on(scope, "scrollText")
             val awake = !sleeping && Main.screenOnCached()
             scrollingText.forEach { it.update(enabled, awake && visible(it.view) && it.view.alpha > .01f) }
