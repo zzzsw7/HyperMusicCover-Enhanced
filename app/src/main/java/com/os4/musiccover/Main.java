@@ -9185,7 +9185,7 @@ public class Main extends XposedModule {
     private static float alignCardTextLeft(View card, TextView text, float progress, float lyricsInset) {
         if (text == null) return 0f;
         if (progress <= 0f && lyricsInset <= 0f) {
-            applyTextOffset(text, 0f);
+            if (text.getTranslationX() != 0f) text.setTranslationX(0f);
             return lyricsInset;
         }
         Layout layout = text.getLayout();
@@ -9215,7 +9215,7 @@ public class Main extends XposedModule {
                         + " lineW=" + layout.getLineWidth(0) + " ink=" + inkCenter
                         + " target=" + target + " dx=" + dx + " tx=" + text.getTranslationX());
             }
-            applyTextOffset(text, dx);
+            if (text.getTranslationX() != dx) text.setTranslationX(dx);
             return (startOf(card) - inkCenter) + lyricsInset;
         }
         float start = leftWithinCard(card, sCardArt);
@@ -9225,68 +9225,8 @@ public class Main extends XposedModule {
         start = Math.max(card.getPaddingLeft(), start);
         float inkLeft = textLeft + text.getPaddingLeft() + layout.getLineLeft(0);
         float dx = (start - inkLeft) * progress + lyricsInset;
-        applyTextOffset(text, dx);
+        if (text.getTranslationX() != dx) text.setTranslationX(dx);
         return (start - inkLeft) + lyricsInset;
-    }
-
-    /**
-     * Where the card's two lines land, approached rather than jumped to (2026-11-30).
-     *
-     * The card picks the text's offset from the look it is in - beside the artwork, in the
-     * thumbnail's slot while the artwork leaves, or centred across the card once it is gone - and
-     * some of those answers are a long way apart: measured 330px within one frame when the cover
-     * took over, which the user saw as the song's name and artist jumping from the left of the card
-     * to its middle. Smoothing the offset alone fixed the lock-entry path but not tapping the clock
-     * into the cover, where the card also re-lays out and the label's own box moves.
-     *
-     * So what is smoothed is where the line **lands**: the box's position on screen plus the
-     * offset, approached with a 70ms low-pass, and the translation handed to the view is whatever
-     * puts it there. A change of look then slides over ~150ms whichever end of it moved, and a
-     * motion the card is already animating only lags by a frame or two.
-     */
-    private static final java.util.WeakHashMap<TextView, float[]> sTextOffsets =
-            new java.util.WeakHashMap<>();
-    private static final int[] LOC_TEXT = new int[2];
-
-    private static String role(TextView text) {
-        if (text == sCardTitle) return "title";
-        if (text == sCardArtist) return "artist";
-        return text.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(text));
-    }
-
-    private static void applyTextOffset(TextView text, float dx) {
-        text.getLocationOnScreen(LOC_TEXT);
-        // What is left after taking the view's own translation out is where the card put its box.
-        float boxX = LOC_TEXT[0] - text.getTranslationX();
-        float target = boxX + dx;
-        long now = android.os.SystemClock.uptimeMillis();
-        float[] state = sTextOffsets.get(text);
-        if (state == null) {
-            sTextOffsets.put(text, new float[] { target, now });
-            if (text.getTranslationX() != dx) text.setTranslationX(dx);
-            // A label the module has not seen before starts where the card put it - there is
-            // nothing to glide from, so this is the one jump that cannot be smoothed.
-            Xp.log(TAG + "text first sight: " + role(text) + " box=" + boxX + " dx=" + dx);
-            return;
-        }
-        float dt = (now - state[1]) / 1000f;
-        state[1] = now;
-        float landed = state[0];
-        if (Math.abs(target - landed) > 60f) {
-            Xp.log(TAG + "text move: " + role(text) + " target=" + target + " was=" + landed
-                    + " box=" + boxX + " dx=" + dx + " dt=" + dt);
-        }
-        if (sCardForced || dt <= 0f || dt > 0.25f) {
-            // A capture must not photograph a frame mid-flight, and a stall is not a motion.
-            landed = target;
-        } else {
-            float alpha = 1f - (float) Math.exp(-dt / 0.07f);
-            landed += (target - landed) * alpha;
-            if (Math.abs(target - landed) < 0.5f) landed = target;
-        }
-        state[0] = landed;
-        float want = landed - boxX;
-        if (text.getTranslationX() != want) text.setTranslationX(want);
     }
 
     /** Where the card's text would start with the thumbnail showing. */
