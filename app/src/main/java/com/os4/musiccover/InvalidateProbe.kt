@@ -62,8 +62,8 @@ internal object InvalidateProbe {
             .joinToString(" | ") { "${it.key}=${it.value}" }
         val detail = counts.entries.sortedByDescending { it.value }.take(2)
             .joinToString(" ;; ") { "${it.key} <= ${names[it.key] ?: "-"}" }
-        val text = "MCInval: $total in ${elapsed}ms ($" +
-            "{"%.1f".format(total * 1000f / elapsed)}/s): $top ;; $detail"
+        val rate = String.format(java.util.Locale.US, "%.1f", total * 1000f / elapsed)
+        val text = "MCInval: $total in ${elapsed}ms ($rate/s): $top ;; $detail"
         Xp.log(text)
         return text
     }
