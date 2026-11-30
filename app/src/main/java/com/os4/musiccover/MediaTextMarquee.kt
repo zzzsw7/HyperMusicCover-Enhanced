@@ -41,6 +41,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         val horizontal: Boolean,
         val maxLines: Int,
         val maxHeight: Int,
+        val maxWidth: Int,
         val paddingLeft: Int,
         val paddingRight: Int,
     )
@@ -66,6 +67,15 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     }
 
     private var original: Original? = null
+    /**
+     * The box the card gave the label before it was armed.
+     *
+     * A horizontally scrolling TextView asks its parent for the whole line's width, so left alone
+     * it grows from the card's box to the line's width and the card centres *that* - which slides
+     * the band off the card (2026-11-30: the label sat at x=-177 and the band hung over the card's
+     * left edge). The box is therefore pinned as the view's max width while the sweep runs.
+     */
+    private var pinnedBox = 0
     private var sweeping = false
     private var clipped = false
     private val band = Rect()
@@ -99,11 +109,16 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         }
         if (original == null) {
             original = Original(view.ellipsize, view.isSelected, view.marqueeRepeatLimit,
-                view.isHorizontallyScrollable, view.maxLines, view.maxHeight,
+                view.isHorizontallyScrollable, view.maxLines, view.maxHeight, view.maxWidth,
                 view.paddingLeft, view.paddingRight)
         }
         val saved = original ?: return
-        val box = view.width - saved.paddingLeft - saved.paddingRight
+        if (!sweeping && view.maxWidth == saved.maxWidth && view.width > 0) {
+            // The card's own measurements, taken while nothing is pinned: this is the box the
+            // band has to sit in.
+            pinnedBox = view.width - saved.paddingLeft - saved.paddingRight
+        }
+        val box = if (pinnedBox > 0) pinnedBox else view.width - saved.paddingLeft - saved.paddingRight
         if (box <= 0 || view.height <= 0) {
             stop()
             cardLayout(saved)
@@ -142,7 +157,8 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
             " w=${view.width} h=${view.height} at=${at[0]},${at[1]}" +
             " pad=${view.paddingLeft},${view.paddingRight} gravity=${view.gravity}" +
             " shown=${view.isShown} alpha=${view.alpha} ell=${view.ellipsize} sel=${view.isSelected}" +
-            " box=${boxOf()} line=${lineWidth().toInt()} band=${band.width()}" +
+            " box=${boxOf()} pin=$pinnedBox maxW=${view.maxWidth} line=${lineWidth().toInt()}" +
+            " band=${band.width()}" +
             " sweep=$sweeping x=${view.scrollX} clip=$clip text=${view.text?.length ?: 0}" +
             " enabled=$lastEnabled awake=$lastAwake shownByUs=$lastShown why=${hiddenReason()}"
     }
@@ -191,6 +207,9 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
     /** Arm the band: symmetric paddings put the line's start at the band's left edge. */
     private fun arm(box: Int, bandWidth: Int, width: Float) {
         val inset = (box - bandWidth) / 2
+        // Keep the card's box: an unwrapped line otherwise asks for its full width and the card
+        // re-centres the grown label, which would carry the band off the card.
+        if (pinnedBox > 0 && view.maxWidth != pinnedBox) view.maxWidth = pinnedBox
         if (view.paddingLeft != inset || view.paddingRight != inset) {
             view.setPadding(inset, view.paddingTop, inset, view.paddingBottom)
         }
@@ -229,6 +248,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
 
     /** The label's own content box as the card laid it out (paddings before the band). */
     private fun boxOf(): Int {
+        if (pinnedBox > 0) return pinnedBox
         val saved = original ?: return view.width
         return view.width - saved.paddingLeft - saved.paddingRight
     }
@@ -260,6 +280,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         if (view.ellipsize != saved.ellipsize) view.ellipsize = saved.ellipsize
         if (view.marqueeRepeatLimit != saved.repeatLimit) view.marqueeRepeatLimit = saved.repeatLimit
         if (view.isHorizontallyScrollable != saved.horizontal) view.setHorizontallyScrolling(saved.horizontal)
+        if (view.maxWidth != saved.maxWidth) view.maxWidth = saved.maxWidth
         if (saved.maxLines >= 0) {
             if (view.maxLines != saved.maxLines) view.maxLines = saved.maxLines
         } else if (view.maxHeight != saved.maxHeight) {
@@ -286,6 +307,7 @@ internal class MediaTextMarquee private constructor(val view: TextView, private 
         view.ellipsize = saved.ellipsize
         view.marqueeRepeatLimit = saved.repeatLimit
         view.setHorizontallyScrolling(saved.horizontal)
+        view.maxWidth = saved.maxWidth
         if (saved.maxLines >= 0) view.maxLines = saved.maxLines
         else view.maxHeight = saved.maxHeight
         view.isSelected = saved.selected
