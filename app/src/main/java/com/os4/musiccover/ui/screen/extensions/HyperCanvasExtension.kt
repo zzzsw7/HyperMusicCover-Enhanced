@@ -167,6 +167,14 @@ internal class HyperCanvasModel(private val context: Context, private val resour
     }
 
     suspend fun poll() {
+        // 没装就不要去查它的 provider：每次查询都会在系统日志里留下一条
+        // "When provider is not running, we can't resolve content provider"，
+        // 页面开着时每两秒一条，白白唤醒进程。装没装是本机 PackageManager 的事，便宜。
+        release.refreshLocal(context)
+        if (release.installedVersion == null) {
+            setupNow = System.currentTimeMillis()
+            return
+        }
         val host = ModuleBridge.query(context)
         if (host.alive) {
             hostBlocked = host.hidePlayerBackground

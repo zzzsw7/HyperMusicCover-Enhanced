@@ -202,6 +202,12 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
 
     suspend fun poll() {
         if (setupBusy) return
+        // 没装就别查它的 provider：那每次都会在系统日志里留一条
+        // "When provider is not running…"，页面开着时每两秒一条。
+        if (HyperImmersiveRelease.installedVersion(context) == null) {
+            now = SystemClock.elapsedRealtime()
+            return
+        }
         var answer = HyperImmersiveBridge.query(context)
         // Installed but silent: HyperOS will not let this app start it. A few tries: the new
         // process can abort in zygote before any of its code runs (seen right after a force
