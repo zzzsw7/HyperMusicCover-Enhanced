@@ -60,7 +60,17 @@ jobs:
           # 不能 "git fetch --tags"：本仓库自己发布的 $TAG 同名 tag 会让 fetch 报 would clobber
           # 而失败。把上游的 tag 取到单独命名空间再合并，互不影响。
           git fetch upstream "refs/tags/$TAG:refs/upstream-tags/$TAG" --force
-          git merge --no-edit "refs/upstream-tags/$TAG"
+          # 冲突时把文件名打出来再失败（后面不会 push）。
+          if ! git merge --no-edit -m "Merge upstream $TAG [skip ci]" "refs/upstream-tags/$TAG"; then
+            echo "##[error]合并 $TAG 冲突，需要人工解冲突："
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+          # 把合并结果推回分支：不然 release 的 tag 会指在旧提交上（仓库里的源码对不上
+          # 发出去的 APK），下次上游再发版也从旧代码重新合并。[skip ci] 免得重复构建。
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/${GITHUB_REF_NAME}")" ]; then
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
