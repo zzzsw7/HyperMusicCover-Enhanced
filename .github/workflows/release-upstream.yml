@@ -38,6 +38,10 @@ jobs:
           TAG=$(gh api repos/Lewewe/HyperMusicCover-Enhanced/releases/latest --jq .tag_name 2>/dev/null || true)
           gh api repos/Lewewe/HyperMusicCover-Enhanced/releases/latest --jq '.body // ""' > upstream-notes.md 2>/dev/null || : > upstream-notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # 版本号的三段（v1.1.5 -> 1.1.5）；APK 的 versionName 用它开头，
+          # 这样应用内显示的版本和 release tag 一致，更新比较也能解析出来。
+          BASE=$(printf '%s' "${TAG#v}" | cut -d- -f1)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
           if [ -z "$TAG" ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
           elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -93,6 +97,7 @@ jobs:
           SIGNING_STORE_PASSWORD: android
           SIGNING_KEY_ALIAS: androiddebugkey
           SIGNING_KEY_PASSWORD: android
+          BASE: ${{ steps.upstream.outputs.base }}
         run: |
           # 版本号用"epoch 分钟"，不用 run_number：run_number 是**每个 workflow 各自**的计数，
           # 发布 workflow 跑的次数远少于构建 workflow，用它会让发布的版本号比装着的构建还小，
@@ -103,7 +108,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace \
             -PmcVersionCode="$CODE" \
-            -PmcVersionName="en.$MC_CODE"
+            -PmcVersionName="$BASE-en.$MC_CODE"
 
       - name: Prepare asset
         if: steps.upstream.outputs.skip == '0'
