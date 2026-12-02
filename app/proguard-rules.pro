@@ -20,3 +20,4 @@
 -keepclassmembers class com.os4.musiccover.MediaCardRuntime$FlipViews { <fields>; }
 
 -repackageclasses
+

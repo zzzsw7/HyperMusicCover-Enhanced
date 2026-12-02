@@ -84,6 +84,7 @@ final class UnlockIsland {
     private static boolean sOpened;
     /** A face or print unlocked this wake, maybe before the island was even up. */
     private static boolean sAuthed;
+    private static long sAuthedAt;
     private static long sShownAt;
     /** From its views first on screen, the island is shown at least this long before it blurs out. */
     private static final long MIN_SHOWN_MS = 1200L;
@@ -138,6 +139,23 @@ final class UnlockIsland {
         } catch (Throwable t) {
             Xp.log(Main.TAG + "lock island: no face callback: " + t);
         }
+        try {
+            // The charging island pushes ours off and the plugin never brings it back: posted
+            // again once the charging one is gone, still on a locked lock screen.
+            Xp.hookAll(Xp.findClass("com.android.systemui.devicenotification.listener.DeviceNotificationListenerImpl", cl),
+                    "onIslandStateChanged", chain -> {
+                        Object r = chain.proceed();
+                        if (Boolean.FALSE.equals(chain.getArgs().get(0)) && Boolean.TRUE.equals(chain.getArgs().get(1))
+                                && Main.sLockIsland && !sAuthed && sPosted) {
+                            Main.main().post(() -> {
+                                if (Main.keyguardLocked()) show();
+                            });
+                        }
+                        return r;
+                    });
+        } catch (Throwable t) {
+            Xp.log(Main.TAG + "lock island: no charging island hook: " + t);
+        }
         // The focus plugin lets only listed packages put a custom view in the island, SystemUI
         // itself not among them. Waved through for SystemUI's own package alone, unlike
         // HyperIsland's "all focus" switch, which opens it for every app.
@@ -179,6 +197,50 @@ final class UnlockIsland {
                 // Not every plugin build has every gate.
             }
         }
+        // A tap would expand the island into a big empty card: instead it scans the face again,
+        // as a tap on the face icon it stands in for does.
+        try {
+            Xp.hookAll(Class.forName("miui.systemui.dynamicisland.window.content.DynamicIslandContentView", false, pl),
+                    "onIslandClick", chain -> {
+                        try {
+                            Object data = Xp.callMethod(chain.getThisObject(), "getCurrentIslandData");
+                            Bundle x = (Bundle) Xp.callMethod(data, "getExtras");
+                            android.service.notification.StatusBarNotification sbn = x.getParcelable("miui.sbn");
+                            if (sbn != null && sbn.getId() == NOTIFICATION_ID
+                                    && CHANNEL.equals(sbn.getNotification().getChannelId())) {
+                                bounce((View) chain.getThisObject());
+                                rescan();
+                                return null;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        return chain.proceed();
+                    });
+            Xp.log(Main.TAG + "lock island: tap hooked");
+        } catch (Throwable t) {
+            Xp.log(Main.TAG + "lock island: no tap hook: " + t);
+        }
+    }
+
+    /** A tap swells the island out and eases it back, never dipping under 1 on the way. */
+    private static void bounce(View island) {
+        island.animate().cancel();
+        island.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150L)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .withEndAction(() -> island.animate().scaleX(1f).scaleY(1f).setDuration(250L)
+                        .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start())
+                .start();
+    }
+
+    /** The face icon's own click on the shown one: its bounce (clipped away), then a face auth. */
+    private static void rescan() {
+        for (View face : faces()) {
+            if (!face.isShown()) continue;
+            View iv = (View) Xp.getObjectField(face, "mFaceIV");
+            if (iv != null) iv.performClick();
+            Xp.log(Main.TAG + "lock island: tapped, face scan again");
+            return;
+        }
     }
 
     // ------------------------------------------------------------------ signals (main thread)
@@ -201,8 +263,15 @@ final class UnlockIsland {
         for (View face : faces()) dress(face);
         if (!Main.sLockIsland) return;
         for (Padlock p : sOuter.values()) p.setOpen(0f);
+        // A print in the AOD unlocks before the screen wakes: the phone is already going to the
+        // desktop, so no island at all - shown now it lands unlocked and never leaves.
+        boolean printFromAod = sAuthed && android.os.SystemClock.uptimeMillis() - sAuthedAt < 1000L;
         sAuthed = false;
         int gen = ++sGeneration;
+        if (printFromAod) {
+            Xp.log(Main.TAG + "lock island: unlocked from the AOD, not shown");
+            return;
+        }
         Main.main().postDelayed(() -> {
             if (gen == sGeneration && Main.keyguardLocked()) show();
         }, WAKE_DELAY_MS);
@@ -220,6 +289,7 @@ final class UnlockIsland {
         if (!Main.sLockIsland) return;
         for (Padlock p : sOuter.values()) p.animateOpen();
         sAuthed = true;
+        sAuthedAt = android.os.SystemClock.uptimeMillis();
         if (sPosted && !sOpened) leave();
     }
 
@@ -425,6 +495,7 @@ final class UnlockIsland {
     }
 
     /** Posts the island with the padlock open by [open], [fade] of the way into its blur-out. */
+    @android.annotation.SuppressLint("NotificationPermission") // SystemUI posts with its own context and permission.
     private static void post(float open, float fade) {
         Context ctx = Main.sAppCtx;
         if (ctx == null) return;

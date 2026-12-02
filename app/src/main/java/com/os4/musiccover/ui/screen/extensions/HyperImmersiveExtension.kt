@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
@@ -94,6 +95,8 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
     private var setupMessage by mutableStateOf("")
     /** Tries to wake it since the tab was last opened. */
     var wakes = 0
+    /** Installed, but every try to wake it failed: HyperOS blocks it and there is no root. */
+    private var silent by mutableStateOf(false)
 
     private val hook get() = if (state.containsKey("hookActive")) state.getBoolean("hookActive") else null
     val permissionsReady get() = if (state.containsKey("notificationAccess")) standbyPermissionsReady(state) else null
@@ -112,6 +115,8 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
     private var setupBusy by mutableStateOf(false)
 
     val cardSetup: CardSetup get() {
+        if (silent) return CardSetup(false, run = ::openAutostart, label = R.string.extension_allow_autostart,
+            hint = R.string.extension_autostart_hint, message = setupMessage)
         val current = step
         val ready = when {
             release.installedVersion == null || current == Step.CHECKING -> null
@@ -173,7 +178,14 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
         }
     }
 
+    private fun openAutostart() { HyperImmersiveBridge.openAppInfo(context) }
+
     fun onResume() {
+        // Back from its app info page, maybe with Autostart on: try again.
+        if (silent) {
+            silent = false
+            wakes = 0
+        }
         if (!returningFromLsposed) return
         scope.launch {
             // The launch call can still be returning when Android dispatches ON_RESUME.
@@ -212,12 +224,16 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
         // Installed but silent: HyperOS will not let this app start it. A few tries: the new
         // process can abort in zygote before any of its code runs (seen right after a force
         // stop), and a copy signed by someone else stays silent however awake it is.
-        if (answer.isEmpty && wakes < 5 && HyperImmersiveRelease.installedVersion(context) != null) {
+        // First through its activity (no root needed; HyperOS may ask the user to allow it, one
+        // dialog per start, so once only), then root; after that, ask for Autostart.
+        val installed = HyperImmersiveRelease.installedVersion(context) != null
+        if (answer.isEmpty && wakes < 5 && installed) {
             wakes++
-            HyperImmersiveBridge.wake()
+            if (wakes > 1 || !HyperImmersiveBridge.wakeWithoutRoot(context)) HyperImmersiveBridge.wake()
             delay(500L)
             answer = HyperImmersiveBridge.query(context)
         }
+        silent = answer.isEmpty && wakes >= 5 && installed
         if (setupBusy) return
         accept(answer)
         now = SystemClock.elapsedRealtime()
@@ -237,6 +253,19 @@ internal class HyperImmersiveModel(private val context: Context, private val sco
             state = Bundle()
         }
         if (release.installedVersion != null && !answer.isEmpty) state = answer
+    }
+
+    var schema by mutableStateOf<Bundle?>(null)
+        private set
+
+    suspend fun loadSchema(locale: String) { schema = HyperImmersiveBridge.schema(context, locale) }
+
+    /** A setting changed on its page. */
+    fun set(key: String, value: Any, @Suppress("UNUSED_PARAMETER") restartHost: Boolean) {
+        when (value) {
+            is Boolean -> set(key, value)
+            is Int -> set(key, value)
+        }
     }
 
     fun set(key: String, on: Boolean) {
@@ -306,57 +335,17 @@ internal fun HyperImmersivePage(model: HyperImmersiveModel, isBlurEnabled: Boole
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = model.state
-    val enabled = model.enabled
+    val locale = LocalConfiguration.current.locales[0].toLanguageTag()
     LaunchedEffect(model.release.installedVersion) { if (model.release.installedVersion == null) onBack() }
+    LaunchedEffect(model.release.installedVersion, locale) { model.loadSchema(locale) }
     PageScaffold(title = HyperImmersiveInfo.name, isBlurEnabled = isBlurEnabled,
         extraBottomPadding = extraBottomPadding, onBack = onBack,
         topGlow = rememberExtensionGlow(HyperImmersiveInfo, model.release.installedVersion)) {
         item { ExtensionHeader(HyperImmersiveInfo, state.getString("version") ?: model.release.installedVersion, model.status) }
-        item {
-            ExtensionGroup(null) {
-                SwitchPreference(title = stringResource(R.string.hyperimmersive_title),
-                    summary = stringResource(R.string.hyperimmersive_summary),
-                    checked = enabled, onCheckedChange = { model.set("enabled", it) })
-                ArrowPreference(title = stringResource(R.string.hyperimmersive_preview),
-                    summary = stringResource(R.string.hyperimmersive_preview_summary),
-                    onClick = { scope.launch { HyperImmersiveBridge.preview(context) } })
-            }
-        }
-        item {
-            ExtensionGroup(R.string.extension_group_appearance) {
-                SwitchPreference(title = stringResource(R.string.hyperimmersive_blur),
-                    summary = stringResource(R.string.hyperimmersive_blur_summary),
-                    checked = state.getBoolean("blurBackdrop"), enabled = enabled,
-                    onCheckedChange = { model.set("blurBackdrop", it) })
-            }
-        }
-        item {
-            ExtensionGroup(R.string.extension_group_lyrics) {
-                SwitchPreference(title = stringResource(R.string.hyperimmersive_lyrics_beside),
-                    summary = stringResource(R.string.hyperimmersive_lyrics_beside_summary),
-                    checked = state.getBoolean("lyricsBeside"), enabled = enabled,
-                    onCheckedChange = { model.set("lyricsBeside", it) })
-                // Which way the lyric opens beside the cover; greyed out until that switch is on.
-                WindowDropdownPreference(title = stringResource(R.string.hyperimmersive_lyrics_style),
-                    items = listOf(stringResource(R.string.hyperimmersive_lyrics_style_thumb),
-                        stringResource(R.string.hyperimmersive_lyrics_style_column)),
-                    selectedIndex = state.getInt("lyricsStyle", 0).coerceIn(0, 1),
-                    enabled = enabled && state.getBoolean("lyricsBeside"),
-                    onSelectedIndexChange = { model.set("lyricsStyle", it) })
-            }
-        }
-        item {
-            ExtensionGroup(R.string.extension_group_timing) {
-                StandbyTimeRow(title = stringResource(R.string.hyperimmersive_idle),
-                    summary = stringResource(R.string.hyperimmersive_idle_summary),
-                    stored = state.getInt("idleSeconds", 60), range = 10..3600,
-                    enabled = enabled, onChange = { model.set("idleSeconds", it) })
-                StandbyTimeRow(title = stringResource(R.string.hyperimmersive_off),
-                    summary = stringResource(R.string.hyperimmersive_off_summary),
-                    stored = state.getInt("offSeconds", 0), range = 10..86400,
-                    enabled = enabled, onChange = { model.set("offSeconds", it) })
-            }
-        }
+        // An older build sends no schema: its page as it was.
+        val schema = model.schema?.let { if (it.isEmpty) LegacySchemas.hyperImmersive(context) else it }
+        if (schema != null) extensionSchemaItems(schema, state,
+            onAction = { method -> scope.launch { HyperImmersiveBridge.action(context, method) } }, onSet = model::set)
         // Only while something is missing; the list's card asks for the same.
         if (model.permissionsReady == false) item {
             ExtensionGroup(R.string.extension_group_permissions) { StandbyGrantRow(model) }
@@ -377,7 +366,7 @@ internal fun HyperImmersivePage(model: HyperImmersiveModel, isBlurEnabled: Boole
  */
 @Composable
 internal fun StandbyTimeRow(title: String, summary: String, stored: Int, range: IntRange,
-                            enabled: Boolean, neverWarning: Int = R.string.hyperimmersive_never_warning,
+                            enabled: Boolean, neverWarning: String,
                             onChange: (Int) -> Unit) {
     var minutes by remember { mutableStateOf(stored % 60 == 0) }
     fun shown(value: Int) = (if (minutes) value / 60 else value).toString()
@@ -449,6 +438,6 @@ internal fun StandbyTimeRow(title: String, summary: String, stored: Int, range: 
                 }
             }
         })
-    if (stored == 0) Text(stringResource(neverWarning), color = Color(0xFFD64545), fontSize = 12.sp,
+    if (stored == 0) Text(neverWarning, color = Color(0xFFD64545), fontSize = 12.sp,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
 }

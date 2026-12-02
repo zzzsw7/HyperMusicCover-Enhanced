@@ -14,6 +14,11 @@
     <uses-permission android:name="com.yzc26623.HyperImmersive.permission.MANAGE_EXTENSION" />
     <uses-permission android:name="com.yzc26623.HyperRear.permission.MANAGE_EXTENSION" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- UpdateJob: the update notification, its 12-hour check surviving a reboot, and its
+         network constraint (scheduling one without ACCESS_NETWORK_STATE throws). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <queries>
         <package android:name="org.lsposed.manager" />
@@ -43,6 +48,7 @@
     </queries>
 
     <application
+        android:name=".HyperMusicCoverApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -78,7 +84,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The long-press menu: Settings (Features page) and Send logs. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
+
+        <activity
+            android:name=".SendLogsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- The other way back in while the icon is hidden: dial *#*#95993926#*#*. Both actions,
              as InstallerX Revived registers them; the dialler decides which one it sends. -->
@@ -89,6 +104,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".updater.UpdateJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
 
         <receiver
             android:name=".SecretCodeReceiver"
@@ -163,6 +183,10 @@
              and the back handling - gesture, button and predictive back - rather than the
              settings page imitating all three. -->
         <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HyperMusicCover" />
+        <activity
             android:name=".ThemeActivity"
             android:exported="false"
             android:label="@string/settings_theme"
@@ -189,8 +213,8 @@
         <meta-data android:name="xposedscope" android:resource="@array/xposedscope" />
 
         <!--
-            Only ever serves the downloaded release to an installer app. Not exported, and the
-            single path it exposes is a cache directory this app clears on every attempt.
+            Serves the downloaded release to an installer app, and a log to the share sheet when
+            it could not be uploaded. Not exported; both paths are cache directories.
         -->
         <provider
             android:name="androidx.core.content.FileProvider"

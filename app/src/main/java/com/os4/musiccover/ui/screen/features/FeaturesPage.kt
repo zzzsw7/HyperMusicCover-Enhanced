@@ -275,6 +275,9 @@ internal fun TweaksPageView(
                             )
                         }
                     }
+                }
+                SmallTitle(text = stringResource(R.string.experiments_iphone))
+                Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                     SwitchPreference(
                         title = stringResource(R.string.lock_island),
                         summary = stringResource(R.string.lock_island_summary),
@@ -283,6 +286,26 @@ internal fun TweaksPageView(
                         onCheckedChange = {
                             module = module.copy(lockIsland = it)
                             ModuleBridge.setLockIsland(context, it)
+                        },
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.battery_fill),
+                        summary = stringResource(R.string.battery_fill_summary),
+                        checked = module.batteryFill,
+                        enabled = module.alive,
+                        onCheckedChange = {
+                            module = module.copy(batteryFill = it)
+                            ModuleBridge.setBatteryFill(context, it)
+                        },
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.charge_island),
+                        summary = stringResource(R.string.charge_island_summary),
+                        checked = module.chargeIsland,
+                        enabled = module.alive,
+                        onCheckedChange = {
+                            module = module.copy(chargeIsland = it)
+                            ModuleBridge.setChargeIsland(context, it)
                         },
                     )
                 }

@@ -13,6 +13,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -137,6 +139,19 @@ internal class HyperCanvasModel(private val context: Context, private val resour
         else -> null
     }
 
+    var schema by mutableStateOf<Bundle?>(null)
+        private set
+
+    suspend fun loadSchema(locale: String) { schema = HyperCanvasBridge.schema(context, locale) }
+
+    /** A setting changed on its page. */
+    fun set(key: String, value: Any, @Suppress("UNUSED_PARAMETER") restartHost: Boolean) {
+        when (value) {
+            is Boolean -> push(key, if (value) 1 else 0)
+            is Int -> push(key, value)
+        }
+    }
+
     fun push(key: String, value: Int) {
         if (stage != HyperCanvasSetup.Stage.READY) return
         val updated = Bundle(state)
@@ -154,7 +169,7 @@ internal class HyperCanvasModel(private val context: Context, private val resour
         scope.launch {
             setupBusy = true
             try {
-                if (HyperCanvasBridge.refreshActivation(context)) {
+                if (HyperCanvasBridge.refreshActivation()) {
                     repeat(6) {
                         delay(300L)
                         val result = HyperCanvasBridge.query(context)
@@ -187,7 +202,7 @@ internal class HyperCanvasModel(private val context: Context, private val resour
             !setupBusy && !awaitingApproval) {
             setupBusy = true
             try {
-                HyperCanvasBridge.refreshActivation(context)
+                HyperCanvasBridge.refreshActivation()
                 state = HyperCanvasBridge.query(context)
             } finally { setupBusy = false }
         }
@@ -205,7 +220,7 @@ internal class HyperCanvasModel(private val context: Context, private val resour
         scope.launch {
             try {
                 if (current == HyperCanvasSetup.Stage.PERMISSIONS || current == HyperCanvasSetup.Stage.CHECKING) {
-                    HyperCanvasBridge.refreshActivation(context)
+                    HyperCanvasBridge.refreshActivation()
                     delay(700L)
                     state = HyperCanvasBridge.requestScopes(context)
                     if (!state.getBoolean("frameworkConnected") && !canvasScopesGranted(state)) {
@@ -258,63 +273,28 @@ internal fun HyperCanvasUpdates(model: HyperCanvasModel, isCurrent: Boolean) {
 
 @Composable
 internal fun HyperCanvasPage(model: HyperCanvasModel, isBlurEnabled: Boolean, extraBottomPadding: Dp, onBack: () -> Unit) {
+    val context = LocalContext.current
     val state = model.state
     // Its setup came undone, or it went: back to the list, where the step is.
     LaunchedEffect(model.canOpen, model.stage, model.release.installedVersion) {
         if (model.release.installedVersion == null ||
             (!model.canOpen && model.stage != HyperCanvasSetup.Stage.CHECKING)) onBack()
     }
-    val on = model.installed && model.enabled && !model.blocked
+    val locale = LocalConfiguration.current.locales[0].toLanguageTag()
+    LaunchedEffect(model.release.installedVersion, locale) { model.loadSchema(locale) }
     PageScaffold(title = HyperCanvasInfo.name, isBlurEnabled = isBlurEnabled,
         extraBottomPadding = extraBottomPadding, onBack = onBack,
         topGlow = rememberExtensionGlow(HyperCanvasInfo, model.release.installedVersion)) {
         item { ExtensionHeader(HyperCanvasInfo, model.release.installedVersion, model.status) }
-        item {
-            ExtensionGroup(null) {
-                SwitchPreference(title = stringResource(R.string.hypercanvas_title),
-                    summary = stringResource(R.string.hypercanvas_summary) +
-                        (model.problem?.let { "\n" + stringResource(it) } ?: ""),
-                    checked = model.enabled, enabled = model.installed && !model.blocked,
-                    onCheckedChange = { model.push("enabled", if (it) 1 else 0) })
-            }
-        }
-        item {
-            ExtensionGroup(R.string.extension_group_display) {
-                WindowDropdownPreference(title = stringResource(R.string.hypercanvas_renderer),
-                    summary = stringResource(R.string.hypercanvas_renderer_summary),
-                    items = listOf(stringResource(R.string.hypercanvas_renderer_texture),
-                        stringResource(R.string.hypercanvas_renderer_gles)),
-                    selectedIndex = state.getInt("renderer", 0).coerceIn(0, 1), enabled = on,
-                    onSelectedIndexChange = { model.push("renderer", it) })
-                SwitchPreference(title = stringResource(R.string.hypercanvas_show_in_pill),
-                    summary = stringResource(R.string.hypercanvas_show_in_pill_summary),
-                    checked = state.getBoolean("showInPill"), enabled = on,
-                    onCheckedChange = { model.push("showInPill", if (it) 1 else 0) })
-                // The OpenGL renderer has its own surface, which the glass cannot sample.
-                SwitchPreference(title = stringResource(R.string.hypercanvas_clock_glass),
-                    summary = stringResource(R.string.hypercanvas_clock_glass_summary),
-                    checked = state.getBoolean("clockGlass", true), enabled = on && state.getInt("renderer", 0) == 0,
-                    onCheckedChange = { model.push("clockGlass", if (it) 1 else 0) })
-            }
-        }
-        item {
-            ExtensionGroup(R.string.extension_group_effects) {
-                ValueSlider(title = stringResource(R.string.hypercanvas_dim), value = state.getInt("dim", 35).toFloat(),
-                    valueRange = 0f..80f, enabled = on, detent = 35f, unit = "%",
-                    onValueChange = { model.push("dim", it.toInt()) })
-                ValueSlider(title = stringResource(R.string.hypercanvas_cover_blur), value = state.getInt("blur", 18).toFloat(),
-                    valueRange = 0f..40f, enabled = on, detent = 18f, onValueChange = { model.push("blur", it.toInt()) })
-                ValueSlider(title = stringResource(R.string.hypercanvas_cover_dim), value = state.getInt("coverDim", 45).toFloat(),
-                    valueRange = 0f..80f, enabled = on, detent = 45f, unit = "%",
-                    onValueChange = { model.push("coverDim", it.toInt()) })
-                if (on) Text(stringResource(R.string.hypercanvas_cache, state.getInt("count")), modifier = Modifier.padding(16.dp))
-            }
-        }
+        model.problem?.let { problem -> item { Text(stringResource(problem), modifier = Modifier.padding(16.dp)) } }
+        // An older build sends no schema: its page as it was.
+        val schema = model.schema?.let { if (it.isEmpty) LegacySchemas.hyperCanvas(context) else it }
+        if (schema != null) extensionSchemaItems(schema, state, available = model.installed && !model.blocked,
+            onSet = model::set)
         item {
             ExtensionManageGroup(HyperCanvasInfo, model.release, R.string.hypercanvas_uninstall_summary,
                 R.string.hypercanvas_removed, R.string.hypercanvas_removed_restart_failed, R.string.hypercanvas_remove_failed,
                 uninstall = { c -> HyperCanvasBridge.uninstall(c) }, onRemoved = onBack)
         }
-        item { Text(stringResource(R.string.hypercanvas_note), modifier = Modifier.padding(16.dp)) }
     }
 }
