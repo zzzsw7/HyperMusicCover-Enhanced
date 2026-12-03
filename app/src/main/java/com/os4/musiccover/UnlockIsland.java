@@ -180,15 +180,18 @@ final class UnlockIsland {
         String[][] gates = {
                 {"miui.systemui.notification.NotificationSettingsManager", "canCustomFocus"},
                 {"miui.systemui.notification.NotificationSettingsManager", "canShowFocus"},
+                // A template island (no custom view) is checked by signature, then by Xiaomi's XMS
+                // auth service, which refuses a package it doesn't know; this skips both.
+                {"miui.systemui.notification.NotificationSettingsManager", "canPassXMSPermission"},
                 {"miui.systemui.notification.focus.FocusNotifUtils", "canShowFocus"},
         };
         for (String[] g : gates) {
             try {
                 Xp.hookAll(Class.forName(g[0], false, pl), g[1], chain -> {
-                    if (Main.sLockIsland) {
-                        for (Object a : chain.getArgs()) {
-                            if ("com.android.systemui".equals(a)) return true;
-                        }
+                    for (Object a : chain.getArgs()) {
+                        // The app's own island, the Send logs progress (LogSender).
+                        if (BuildConfig.APPLICATION_ID.equals(a)) return true;
+                        if (Main.sLockIsland && "com.android.systemui".equals(a)) return true;
                     }
                     return chain.proceed();
                 });
@@ -249,10 +252,10 @@ final class UnlockIsland {
     static void apply() {
         Main.main().post(() -> {
             for (View face : faces()) dress(face);
-            if (!Main.sLockIsland) {
-                remove();
-            } else if (Main.keyguardLocked()) {
+            if (Main.sLockIsland && Main.keyguardLocked()) {
                 show();
+            } else {
+                remove();
             }
         });
     }
@@ -482,7 +485,8 @@ final class UnlockIsland {
 
     private static void remove() {
         ++sGeneration;
-        if (!sPosted) return;
+        // Cancelled even when this process never posted it: one left by a SystemUI that was
+        // restarted (the wallpaper switch does) would otherwise stay on top for good.
         sPosted = false;
         sOpened = false;
         Context ctx = Main.sAppCtx;
@@ -537,8 +541,11 @@ final class UnlockIsland {
             String param = new JSONObject()
                     .put("ticker", " ")
                     .put("isShowNotification", false)
-                    .put("islandFirstFloat", true)
-                    .put("enableFloat", true)
+                    // The focus plugin expands an island on its first post (islandFirstFloat) and on
+                    // each update (enableFloat). The lock screen holds that back, but a frame posted
+                    // as the unlock lands opened it into the big card; it never expands now.
+                    .put("islandFirstFloat", false)
+                    .put("enableFloat", false)
                     .put("updatable", true)
                     .put("sequence", seq)
                     .put("timeout", 1)

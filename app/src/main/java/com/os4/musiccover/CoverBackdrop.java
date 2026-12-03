@@ -7,6 +7,8 @@ import android.os.SystemClock;
 final class CoverBackdrop {
     private static volatile long decision;
     private static android.view.View dimLayer;
+    /** The keyguard root the dim sits beside; null where the cover layer had none above it. */
+    private static android.view.View dimRoot;
     private static float dimTarget = Float.NaN;
     private static boolean nativeWallpaper;
 
@@ -88,7 +90,20 @@ final class CoverBackdrop {
     static void refreshVisibility() {
         if (dimLayer == null) return;
         int visibility = Main.keyguardLocked() ? android.view.View.VISIBLE : android.view.View.INVISIBLE;
-        if (dimLayer.getVisibility() != visibility) dimLayer.setVisibility(visibility);
+        if (dimLayer.getVisibility() == visibility) return;
+        dimLayer.setVisibility(visibility);
+        Xp.d(Main.TAG + "wallpaper dim " + (visibility == android.view.View.VISIBLE ? "shown" : "hidden"));
+    }
+
+    /**
+     * Unlocking fades the keyguard root out, but the dim sits beside it, not in it: it stayed
+     * dark until the unlock landed and then vanished at once. Its colour follows the root's alpha
+     * instead, so it fades out with the lock screen; the view's own alpha stays the dim level.
+     */
+    private static void followRoot() {
+        android.graphics.drawable.Drawable bg = dimLayer.getBackground();
+        int a = dimRoot == null ? 255 : Math.round(255 * Math.max(0f, Math.min(1f, dimRoot.getAlpha())));
+        if (bg != null && bg.getAlpha() != a) bg.setAlpha(a);
     }
 
     private static void updateDim() {
@@ -119,11 +134,22 @@ final class CoverBackdrop {
             dimLayer.setClickable(false);
             dimLayer.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             dimLayer.setAlpha(0f);
+            // A fingerprint unlock from the AOD can finish after every lifecycle signal has read
+            // "locked", leaving the dim over the pulled-down shade (CoolApk repro, 2026-12-03).
+            // The shade redraws as it is pulled, so check there; only while the dim is showing.
+            android.view.View layerRef = dimLayer;
+            dimLayer.getViewTreeObserver().addOnPreDrawListener(() -> {
+                if (layerRef != dimLayer) return true;
+                if (layerRef.getVisibility() == android.view.View.VISIBLE && !Main.keyguardLocked()) refreshVisibility();
+                followRoot();
+                return true;
+            });
             int index = below != null ? parent.indexOfChild(below) : parent.getChildCount();
             if (below == null) for (int i = 0; i < parent.getChildCount(); i++) {
                 if (parent.getChildAt(i) instanceof CoverCardLayer) { index = i; break; }
             }
             parent.addView(dimLayer, index, new android.view.ViewGroup.LayoutParams(-1, -1));
+            dimRoot = below;
             dimTarget = Float.NaN;
         }
         refreshVisibility();

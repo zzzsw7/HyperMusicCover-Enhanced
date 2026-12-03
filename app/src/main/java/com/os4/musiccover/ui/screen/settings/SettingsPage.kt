@@ -36,6 +36,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -201,6 +202,7 @@ fun SettingsPageView(
                         onClick = { context.startActivity(Intent(context, com.os4.musiccover.SetupActivity::class.java)) }
                     )
                     var showLogs by remember { mutableStateOf(false) }
+                    var showSend by remember { mutableStateOf(false) }
                     ArrowPreference(
                         title = stringResource(R.string.export_logs),
                         summary = stringResource(R.string.export_logs_summary),
@@ -210,33 +212,35 @@ fun SettingsPageView(
                             else showLogs = true
                         }
                     )
-                    if (showLogs) WindowDialog(
-                        show = true,
+                    if (showLogs) {
+                    var open by remember { mutableStateOf(true) } // false plays the exit animation; the caller drops it after
+                    WindowDialog(
+                        show = open,
                         title = stringResource(R.string.export_logs),
-                        onDismissRequest = { showLogs = false },
+                        onDismissRequest = { open = false },
+                        onDismissFinished = { showLogs = false },
                     ) {
+                        val dismiss = LocalDismissState.current
                         // The summary is the consent: it says what leaves the phone and where to.
                         ArrowPreference(
                             title = stringResource(R.string.logs_send),
                             summary = stringResource(R.string.logs_send_summary),
                             onClick = {
-                                showLogs = false
-                                Toast.makeText(context, R.string.logs_sending, Toast.LENGTH_SHORT).show()
-                                scope.launch {
-                                    val ok = LogExport.send()
-                                    Toast.makeText(context, if (ok) R.string.logs_sent else R.string.logs_send_failed,
-                                        Toast.LENGTH_LONG).show()
-                                }
+                                dismiss?.invoke()
+                                showSend = true
                             },
                         )
                         ArrowPreference(
                             title = stringResource(R.string.logs_save),
                             onClick = {
-                                showLogs = false
+                                dismiss?.invoke()
                                 logLauncher.launch("HyperMusicCover_log.txt")
                             },
                         )
                     }
+                    }
+                    if (showSend) SendLogsDialog(onDismiss = { showSend = false })
+                    SendingDialog()
                 }
 
                 SmallTitle(text = stringResource(R.string.settings_data))

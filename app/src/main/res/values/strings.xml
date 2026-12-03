@@ -52,7 +52,7 @@
     <string name="blur_enabled">Background Blur</string>
     <string name="blur_enabled_summary">Blur behind the navigation bar and bottom bar</string>
     <string name="hide_launcher_icon">Hide Launcher Icon</string>
-    <string name="hide_launcher_icon_summary">To open the app once the icon is hidden, dial *#*#95993926#*#* or tap it in the LSPosed module list</string>
+    <string name="hide_launcher_icon_summary">To open the app once the icon is hidden, dial *#*#HMCENHANCED#*#* (*#*#46236426233#*#*) or tap it in the LSPosed module list</string>
     <string name="language_default">Default</string>
     <string name="language_zh_cn">简体中文</string>
     <string name="language_en">English</string>
@@ -270,6 +270,7 @@
     <string name="logs_send_summary">Uploads the log to the developer\'s Telegram bot, with your phone model and the app version. Needs internet. In mainland China this may need a VPN</string>
     <string name="logs_save">Save to a file</string>
     <string name="logs_sending">Sending logs…</string>
+    <string name="logs_send_background">Send in background</string>
     <string name="logs_sent">Logs sent</string>
     <string name="logs_send_failed">Could not send the logs. Save them to a file instead</string>
     <string name="shortcut_settings">Settings</string>
@@ -279,6 +280,14 @@
     <string name="logs_send_failed_share">Tap Share to send the log another way, like Telegram or email.</string>
     <string name="logs_share_action">Share</string>
     <string name="logs_no_root">No root access, so there is no log to send</string>
+    <string name="logs_send_action">Send</string>
+    <string name="logs_reason_hint">What went wrong, and roughly when?</string>
+    <string name="logs_no_reason">I have no particular reason</string>
+    <string name="logs_send_popup_summary">Goes to the developer with your phone model, system version and the time</string>
+    <string name="logs_name_hint">Your name (empty = anonymous)</string>
+    <string name="logs_media_add">Add photos or videos</string>
+    <string name="logs_media_too_big">Over 45 MB in all, too big to send. Remove some or trim the videos</string>
+    <string name="logs_collecting">Collecting logs</string>
     <string name="restart_confirm_summary">Restart now?</string>
     <string name="home_stale_title">Module updated</string>
     <string name="home_stale_summary">%1$d processes are still running the old version. Tap to restart them.</string>
@@ -444,10 +453,11 @@
     <string name="hypercanvas_restart">After approving the scopes, restart Spotify and System UI to load HyperCanvas.</string>
     <string name="hypercanvas_scope_failed">The scopes were not approved. Turn this off and on again to ask once more.</string>
     <string name="cover_hide_player_background">Use wallpaper background</string>
-    <string name="cover_hide_player_background_summary">Show your wallpaper behind the floating cover and lyrics instead of the blurred artwork background. Suspends HyperCanvas and disables its switch. If HyperCanvas is installed, changing this option restarts Spotify and System UI.</string>
+    <string name="cover_hide_player_background_summary">Show your wallpaper behind the floating cover and lyrics instead of the blurred artwork background. Locks HyperCanvas’s Spotify Canvas backgrounds switch. If those backgrounds are on, changing this option restarts Spotify and System UI.</string>
     <string name="cover_on_tap">Cover on tap</string>
     <string name="cover_on_tap_summary">While music plays you see just the player over your wallpaper, keeping the lock screen clean. Tap the artwork to open the big cover.</string>
-    <string name="hypercanvas_background_blocked">Suspended. Turn off “Use wallpaper background” to use HyperCanvas.</string>
+    <string name="hypercanvas_background_blocked">Turn off “Use wallpaper background” first.</string>
+    <string name="hypercanvas_open_wallpaper_background">Opens it in Lock screen cover art</string>
     <string name="media_visualization_tab">Audio visualization</string>
     <string name="media_appearance_tab">Appearance</string>
     <string name="cover_wallpaper_dim">Wallpaper dimming</string>

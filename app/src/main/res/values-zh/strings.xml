@@ -52,7 +52,7 @@
     <string name="blur_enabled">背景模糊</string>
     <string name="blur_enabled_summary">启用导航栏和底栏的背景模糊效果</string>
     <string name="hide_launcher_icon">隐藏桌面图标</string>
-    <string name="hide_launcher_icon_summary">隐藏后可在拨号盘输入 *#*#95993926#*#* 或从 LSPosed 模块列表打开</string>
+    <string name="hide_launcher_icon_summary">隐藏后可在拨号盘输入 *#*#HMCENHANCED#*#*（即 *#*#46236426233#*#*）或从 LSPosed 模块列表打开</string>
     <string name="language_default">默认</string>
     <string name="language_zh_cn">简体中文</string>
     <string name="language_en">English</string>
@@ -270,6 +270,7 @@
     <string name="logs_send_summary">将日志上传到开发者的 Telegram 机器人，附带手机型号和应用版本。需要联网，中国大陆可能需要 VPN</string>
     <string name="logs_save">保存为文件</string>
     <string name="logs_sending">正在发送日志…</string>
+    <string name="logs_send_background">后台发送</string>
     <string name="logs_sent">日志已发送</string>
     <string name="logs_send_failed">日志发送失败，请改为保存为文件</string>
     <string name="shortcut_settings">设置</string>
@@ -279,6 +280,14 @@
     <string name="logs_send_failed_share">点「分享」换个方式发，比如 Telegram 或邮件。</string>
     <string name="logs_share_action">分享</string>
     <string name="logs_no_root">没有 root 权限，拿不到日志</string>
+    <string name="logs_send_action">发送</string>
+    <string name="logs_reason_hint">遇到了什么问题，大概什么时候？</string>
+    <string name="logs_no_reason">没有具体原因</string>
+    <string name="logs_send_popup_summary">连同手机型号、系统版本和时间一起发给开发者</string>
+    <string name="logs_name_hint">你的名字（不填即匿名）</string>
+    <string name="logs_media_add">添加图片或视频</string>
+    <string name="logs_media_too_big">加起来超过 45 MB，发不了。删掉几个或把视频剪短</string>
+    <string name="logs_collecting">正在收集日志</string>
     <string name="restart_confirm_summary">确认重启吗？</string>
     <string name="home_stale_title">模块已更新</string>
     <string name="home_stale_summary">%1$d 个进程还在运行旧版本，点按重启生效</string>
@@ -446,10 +455,11 @@
     <string name="hypercanvas_restart">批准作用域后，请重启 Spotify 和 SystemUI 以加载 HyperCanvas。</string>
     <string name="hypercanvas_scope_failed">作用域授权尚未完成，关闭后重新开启此选项可再次申请。</string>
     <string name="cover_hide_player_background">使用锁屏壁纸背景</string>
-    <string name="cover_hide_player_background_summary">使用锁屏壁纸代替封面模糊背景，搭配悬浮封面和歌词，并可调节壁纸暗度。暂停 HyperCanvas 并禁用其开关，若已安装，更改此选项会重启 Spotify 和系统界面。</string>
+    <string name="cover_hide_player_background_summary">使用锁屏壁纸代替封面模糊背景，搭配悬浮封面和歌词，并可调节壁纸暗度。会锁定 HyperCanvas 的 Spotify Canvas 锁屏背景开关；若该背景已开启，更改此选项会重启 Spotify 和系统界面。</string>
     <string name="cover_on_tap">点按显示封面</string>
     <string name="cover_on_tap_summary">播放音乐时只在壁纸上显示播放器，锁屏更简洁。点按封面才会打开大封面</string>
-    <string name="hypercanvas_background_blocked">已暂停：请先关闭“使用锁屏壁纸背景”。</string>
+    <string name="hypercanvas_background_blocked">请先关闭“使用锁屏壁纸背景”。</string>
+    <string name="hypercanvas_open_wallpaper_background">在“锁屏封面”中打开此开关</string>
     <string name="media_visualization_tab">音频可视化</string>
     <string name="media_appearance_tab">外观</string>
     <string name="cover_wallpaper_dim">壁纸暗度</string>

@@ -976,6 +976,7 @@ object MiniPlayerRuntime {
         old?.controller?.destroy()
         val controller = MiniPlayerController(host, left, right, prefs(root.context),
             loader ?: root.context.classLoader)
+        Xp.d("MCMini: shortcuts ${describeShortcut(left)} / ${describeShortcut(right)} in ${host.width}x${host.height}")
         synchronized(controllers) { controllers[host] = Held(left, right, controller) }
         host.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
@@ -987,6 +988,24 @@ object MiniPlayerRuntime {
                 host.removeOnAttachStateChangeListener(this)
             }
         })
+    }
+
+    private fun describeShortcut(v: View): String {
+        val at = IntArray(2).also(v::getLocationInWindow)
+        return "@${Integer.toHexString(System.identityHashCode(v))}" +
+            "(${at[0]},${at[1]} ${v.width}x${v.height} attached=${v.isAttachedToWindow} shown=${v.isShown})"
+    }
+
+    /** The pill's buttons were dropped (MIX Flip 2, closed or opened): it moves to the shown pair. */
+    fun recheckShortcuts(host: ViewGroup) {
+        val held = synchronized(controllers) { controllers[host] } ?: return
+        val live = findShortcuts(host) ?: return
+        if (live.first === held.left && live.second === held.right) return
+        if (!live.first.isShown || !live.second.isShown) return
+        Xp.d("MCMini: shortcuts gone (${describeShortcut(held.left)}), moving to the live pair")
+        held.controller.destroy()
+        synchronized(controllers) { controllers.remove(host) }
+        runCatching { attach(host, null) }.onFailure { Xp.w("MCMini: re-attach failed: $it") }
     }
 
     private fun resolveShortcuts(controller: Any?): Pair<View, View>? = runCatching {
@@ -1006,8 +1025,10 @@ object MiniPlayerRuntime {
         var right: View? = null
         fun visit(view: View) {
             val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
-            if (name == "shortcut_view_left_layout") left = view
-            if (name == "shortcut_view_right_layout") right = view
+            // A tree holding two rows (a foldable's cover screen layout beside the main one)
+            // gives the one on screen.
+            if (name == "shortcut_view_left_layout" && left?.isShown != true) left = view
+            if (name == "shortcut_view_right_layout" && right?.isShown != true) right = view
             if (view is ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
         }
         visit(root)
@@ -2170,6 +2191,7 @@ private class MiniPlayerController(
     private var clockTopAsked = Float.NaN
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener { android.os.Trace.beginSection("MC islandsPreDraw"); try {
+        recheckIfDetached()
         holdKept()
         holdRows()
         // The rows can settle after the stack last told the clock where they are - a row let out
@@ -11102,6 +11124,25 @@ private class MiniPlayerController(
             v = v.parent as? View
         }
         return row ?: left.parent as? View
+    }
+
+    private var recheckPosted = false
+    private var recheckAt = 0L
+
+    /**
+     * The MIX Flip 2 builds a new pair of buttons each time it is closed or opened and drops the
+     * old one: measured off buttons no longer on screen, the pill went to the top. Checked on the
+     * first frame the held pair is gone.
+     */
+    private fun recheckIfDetached() {
+        if (recheckPosted || left.isAttachedToWindow && right.isAttachedToWindow) return
+        // Folded, the cover screen's pair is never shown and no move comes: a tree walk at most
+        // every 100 ms, not every frame.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - recheckAt < 100L) return
+        recheckAt = now
+        recheckPosted = true
+        host.post { recheckPosted = false; if (!destroyed) MiniPlayerRuntime.recheckShortcuts(host) }
     }
 
     init {

@@ -2430,12 +2430,8 @@ public class Main extends XposedModule {
                 if (!ProbeGuard.admit(this, i)) return;
                 String op = i.getStringExtra("op");
                 if (op == null) op = "info";
-                // Packages trusted by name alone get only the op they send: any app can take a
-                // name that is not installed. The rear launcher hosts HyperRear's card.
                 String sender = getSentFromPackage();
-                if ((ExtensionSpectrum.REAR_HOST.equals(sender) || ExtensionSpectrum.PKG.equals(sender))
-                        && !"extspectrum".equals(op)) return;
-                if (AmapNavScene.PKG.equals(sender) && !"immersive".equals(op)) return;
+                if (!ProbeGuard.allowedOp(sender, op)) return;
                 Xp.d(TAG + "recv op=" + op + ("lyrictrcfg".equals(op)
                         || "spicylyricscfg".equals(op)
                         ? " extras=[credentials redacted]" : " extras=" + i.getExtras()));
@@ -3635,7 +3631,8 @@ public class Main extends XposedModule {
         // Same for the battery: its meter showed the bolt beside it before the switch was read.
         if (sBatteryFill) BatteryFill.apply();
         // And the face icon: it was dressed on attach, before the island switch was read.
-        if (sLockIsland) UnlockIsland.apply();
+        // Always: it also clears an island the previous SystemUI left behind.
+        UnlockIsland.apply();
 
         // Which kind of wallpaper is on the lock screen decides where the cover is drawn, and
         // cover mode can be restored from disk before any push has had a chance to work it
@@ -3730,7 +3727,10 @@ public class Main extends XposedModule {
         lf.addAction(Intent.ACTION_SCREEN_OFF);
         lf.addAction(Intent.ACTION_SCREEN_ON);
         lf.addAction(Intent.ACTION_USER_PRESENT);
-        ctx.registerReceiver(lifecycle, lf, Context.RECEIVER_NOT_EXPORTED);
+        // Exported: on HyperOS USER_PRESENT is sent by SystemUI itself, and a not-exported
+        // receiver was skipped for it (17 Pro, 2026-12-03), so a PIN unlock left the lock island up.
+        // All three are protected broadcasts; no app can send them.
+        ctx.registerReceiver(lifecycle, lf, Context.RECEIVER_EXPORTED);
         Xp.log(TAG + "lifecycle receiver registered (screen off / user present)");
     }
 
