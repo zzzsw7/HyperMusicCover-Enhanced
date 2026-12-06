@@ -16,14 +16,6 @@ internal object MiniPlayerScene {
     @Volatile private var controlCenterActive = false
     @Volatile var keyguardGoingAway = false
         private set
-
-    /**
-     * HyperLight 的解锁态下拉通知中心会把锁屏整体拉下来，而 keyguardGoingAway 还留着上一次
-     * 解锁时的 true。compat 活跃时不能把它当成"锁屏正在退场"，否则岛、圆盘、通知行每一帧
-     * 都在收起与弹出之间抖一次（HyperLightCompat）。
-     */
-    val effectivelyGoingAway: Boolean
-        get() = keyguardGoingAway && !HyperLightCompat.active()
     @Volatile var aodActive = false
         private set
     @Volatile private var fullScreenAod = false
