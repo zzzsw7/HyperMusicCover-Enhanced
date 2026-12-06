@@ -670,5 +670,5 @@
     <string name="extension_group_lyrics">Lyrics</string>
     <string name="extension_group_timing">Timing</string>
     <string name="mini_shade_glass">Use notification shade bright glass</string>
-    <string name="mini_shade_glass_summary">Wear the pulled-down notification centre's brighter glass parameters on the island and shortcut discs, when glass unification is off. Needs the custom background blur above turned off.</string>
+    <string name="mini_shade_glass_summary">Wear the pulled-down notification centre’s brighter glass parameters on the island and shortcut discs, when glass unification is off. Needs the custom background blur above turned off.</string>
 </resources>
