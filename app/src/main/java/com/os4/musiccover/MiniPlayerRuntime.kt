@@ -3875,7 +3875,7 @@ private class MiniPlayerController(
     }
 
     /** The pill is on screen enough to be seen changing: lit or held into the AOD, the keyguard staying. */
-    private fun pillSeen(): Boolean = !MiniPlayerScene.keyguardGoingAway && followPillFade > 0.5f &&
+    private fun pillSeen(): Boolean = !MiniPlayerScene.effectivelyGoingAway && followPillFade > 0.5f &&
         (Main.screenOnCached() || MiniPlayerScene.aodActive)
 
     /** The way back as it was drawn, for its gone line: frames, frames the pill was in its morph, narrowest, start. */
@@ -7641,7 +7641,7 @@ private class MiniPlayerController(
     private val spreadFrame = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) { android.os.Trace.beginSection("MC spread"); try {
             val s = spread ?: return
-            if (destroyed || !Main.keyguardLocked() || MiniPlayerScene.keyguardGoingAway) {
+            if (destroyed || !Main.keyguardLocked() || MiniPlayerScene.effectivelyGoingAway) {
                 endSpread(folded = s.progress < 0.5f, why = "lock screen gone")
                 return
             }
@@ -12965,12 +12965,12 @@ private class MiniPlayerController(
         // Handing the card back then showed the whole OEM card through that fade - the
         // artwork flashing on every unlock. Until the lock screen is actually off the screen,
         // it keeps what it had; the pill fades with it (followShortcuts).
-        if (enabled && sessionUsable && MiniPlayerScene.keyguardGoingAway && Main.onKeyguardNow()) {
+        if (enabled && sessionUsable && MiniPlayerScene.effectivelyGoingAway && Main.onKeyguardNow()) {
             player?.setInteractionsEnabled(false)
             return
         }
         val keyguardOwned = enabled && sessionUsable &&
-            !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked()
+            !MiniPlayerScene.effectivelyGoingAway && Main.keyguardLocked()
         // The lock screen's own choice of pill or card holds through everything that passes over
         // the lock screen - the doze, the PIN pad, the control centre. It used to be dropped
         // for each of them, so the card came back for the doze and for every swipe that raised
@@ -12990,7 +12990,7 @@ private class MiniPlayerController(
         // The discs are the lock screen's, not the row's: with no island at all - no music, no
         // notification, or the last one pulled out as its row - the torch and camera kept losing
         // their glass (2026-09-25, and #10/#17 after it). They stay wherever the row could be.
-        discsWanted = enabled && !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked()
+        discsWanted = enabled && !MiniPlayerScene.effectivelyGoingAway && Main.keyguardLocked()
         rowWanted = keyguardOwned || discsWanted && LockIslands.releasedKeys().isNotEmpty()
         // The control centre stands in for the lock screen's scene block, not for the row being
         // presentable at all. Tapped into the cover, the music is still the pill's choice - the
@@ -13037,7 +13037,7 @@ private class MiniPlayerController(
         // it had come, the row let it into the stack first, and its row was drawn there, text and
         // icon, for the frames before the island took it (the torch's own notification after a
         // double tap on it, 2026-09-29).
-        val noteWouldShow = enabled && !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked() &&
+        val noteWouldShow = enabled && !MiniPlayerScene.effectivelyGoingAway && Main.keyguardLocked() &&
             sceneLandedAt == 0L && MiniPlayerPresentationPolicy.evaluate(
                 MiniPlayerPresentationInput(
                     enabled = true,
@@ -13114,7 +13114,7 @@ private class MiniPlayerController(
                     (backWaitSince == 0L || now - backWaitSince < BACK_WAIT_MS)
                 if (waitBack && backWaitSince == 0L) {
                     backWaitSince = now
-                    MiniPlayerRuntime.noteGone("wait away=${MiniPlayerScene.keyguardGoingAway} " +
+                    MiniPlayerRuntime.noteGone("wait away=${MiniPlayerScene.effectivelyGoingAway} " +
                         "pillFade=${"%.2f".format(followPillFade)} screen=${Main.screenOnCached()} aod=${MiniPlayerScene.aodActive}")
                 }
                 if (!waitBack) backWaitSince = 0L
@@ -13125,7 +13125,7 @@ private class MiniPlayerController(
                 if (target == View.GONE && !waitBack && (!leaving() || !shrinkOut)) MiniPlayerRuntime.noteGone(
                     (if (shrinkOut) "back" else if (leaving()) "CUT mid-way" else "CUT") + " sel=${selectedIsland?.takeLast(6)} " +
                     "keys=${islandKeys.joinToString(",") { it.takeLast(6) }} pillMusic=$pillShowsMusic " +
-                    "native=$nativeRequested on=$enabled away=${MiniPlayerScene.keyguardGoingAway} " +
+                    "native=$nativeRequested on=$enabled away=${MiniPlayerScene.effectivelyGoingAway} " +
                     "locked=${Main.keyguardLocked()} cover=${Main.coverSceneActive()} " +
                     "blocks=${MiniPlayerScene.blocksMiniPlayer} cc=$controlCenterOpen " +
                     "screen=${Main.screenOnCached()} row=${quietWhy()}")

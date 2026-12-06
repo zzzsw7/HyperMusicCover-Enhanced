@@ -153,6 +153,9 @@ public class Main extends XposedModule {
     static volatile Bitmap sCoverBlurBitmap;
     static volatile boolean sVideoCoverBlurred;
 
+    /** HyperLight 的「通知锁屏一体」兼容：锁屏其实还在显示（见 HyperLightCompat）。 */
+    static volatile boolean sHyperLightCompat;
+
     static volatile View sContainer;
     private static volatile Class<?> sContainerCls;
     /**
@@ -1077,6 +1080,7 @@ public class Main extends XposedModule {
         // The mini player hangs off the shortcut row, not the clock container.
         MiniPlayerRuntime.install(cl);
         MediaCardRuntime.install(cl);
+        HyperLightCompat.install(cl);
         IslandAudioVisualizer.install(cl);
         IslandIphoneGestures.install(cl);
         PaletteThrottle.INSTANCE.install(cl);
@@ -1272,7 +1276,7 @@ public class Main extends XposedModule {
                     @Override
                     public void run() {
                         if (clockHeld() && ClockCollapse.phase() == ClockCollapse.Phase.AOD
-                                && keyguardShowing()) {
+                                && realKeyguardLocked()) {
                             ClockCollapse.enter(true, true, "kg-post");
                         }
                     }
@@ -1351,7 +1355,7 @@ public class Main extends XposedModule {
                     forgetSysReads();
                     // Only a wake onto the lock screen. The same call can come with the phone
                     // unlocked, and the clock there is the shade's.
-                    if (keyguardShowing()) {
+                    if (realKeyguardLocked()) {
                         sScreenOn = true;
                         restoreAwakeArtwork();
                         CoverCardLayer.refresh();
@@ -2137,6 +2141,7 @@ public class Main extends XposedModule {
                     + "\nhidefp=" + (sHideFp ? 1 : 0)
                     + "\nlockisland=" + (sLockIsland ? 1 : 0)
                     + "\nbatteryfill=" + (sBatteryFill ? 1 : 0)
+                    + "\nhyperlightcompat=" + (sHyperLightCompat ? 1 : 0)
                     + "\nchargeisland=" + (sChargeIsland ? 1 : 0)
                     + "\nfodface=" + (sFodFace ? 1 : 0)
                     + "\ncoverflip=" + (sCoverFlip ? 1 : 0)
@@ -2310,6 +2315,7 @@ public class Main extends XposedModule {
                         else if ("hidefp".equals(k)) sHideFp = "1".equals(v);
                         else if ("lockisland".equals(k)) sLockIsland = "1".equals(v);
                         else if ("batteryfill".equals(k)) sBatteryFill = "1".equals(v);
+                        else if ("hyperlightcompat".equals(k)) sHyperLightCompat = "1".equals(v);
                         else if ("chargeisland".equals(k)) sChargeIsland = "1".equals(v);
                         else if ("fodface".equals(k)) sFodFace = "1".equals(v);
                         else if ("coverflip".equals(k)) sCoverFlip = "1".equals(v);
@@ -3109,6 +3115,11 @@ public class Main extends XposedModule {
                         saveState();
                         Xp.log(TAG + "battery fill " + (sBatteryFill ? "on" : "off"));
                         BatteryFill.apply();
+                    } else if ("hyperlightcompat".equals(op)) {
+                        sHyperLightCompat = i.getBooleanExtra("on", !sHyperLightCompat);
+                        saveState();
+                        Xp.log(TAG + "hyperlight compat " + (sHyperLightCompat ? "on" : "off"));
+                        HyperLightCompat.onSettingChanged(sHyperLightCompat);
                     } else if ("chargeisland".equals(op)) {
                         sChargeIsland = i.getBooleanExtra("on", !sChargeIsland);
                         saveState();
@@ -3384,6 +3395,7 @@ public class Main extends XposedModule {
                         out.putBoolean("hidefp", sHideFp);
                         out.putBoolean("lockisland", sLockIsland);
                         out.putBoolean("batteryfill", sBatteryFill);
+                        out.putBoolean("hyperlightcompat", sHyperLightCompat);
                         out.putBoolean("chargeisland", sChargeIsland);
                         out.putBoolean("fodface", sFodFace);
                         out.putBoolean("coverflip", sCoverFlip);
@@ -11260,6 +11272,16 @@ public class Main extends XposedModule {
      */
     private static boolean keyguardShowing() {
         refreshSysReads();
+        return sSysLocked || HyperLightCompat.active();
+    }
+
+    /**
+     * The KeyguardManager's answer without the HyperLight compat bridge. HyperLight's unlocked
+     * notification centre keeps the phone "unlocked" while the lock screen is dragged down, so
+     * paths that must only run on a real lock (AOD entry, wake, kg-post) ask this one.
+     */
+    static boolean realKeyguardLocked() {
+        refreshSysReads();
         return sSysLocked;
     }
 
@@ -11355,8 +11377,16 @@ public class Main extends XposedModule {
         sSysReadAt = now;
         // Written before the first question is asked, so a throw inside one of them leaves the
         // other's answer fresh rather than re-reading both on the next frame.
+        boolean wasLocked = sSysLocked;
         sSysLocked = readKeyguardLocked();
         sSysInteractive = readInteractive();
+        if (wasLocked != sSysLocked) {
+            // HyperLight 下拉时锁屏已"解锁"，这里的翻转是 compat 唯一的真实锁屏信号。
+            try {
+                HyperLightCompat.onRealKeyguardChanged(sSysLocked);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /** The next caller asks the system again. Called from the broadcasts that change the answers. */

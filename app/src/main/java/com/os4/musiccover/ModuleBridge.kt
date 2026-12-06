@@ -116,6 +116,8 @@ object ModuleBridge {
         val lockIsland: Boolean = false,
         /** Battery level fill without the number. See Main.sBatteryFill. */
         val batteryFill: Boolean = false,
+        /** HyperLight 的「通知锁屏一体」兼容：解锁下拉通知中心时锁屏内容跟着走。 See Main.sHyperLightCompat. */
+        val hyperLightCompat: Boolean = false,
         /** Charging island instead of the full-screen charging animation. See Main.sChargeIsland. */
         val chargeIsland: Boolean = false,
         /** Take the fingerprint away (touch area included) after a face unlock. See Main.sFodFace. */
@@ -521,6 +523,9 @@ object ModuleBridge {
 
     fun setBatteryFill(context: Context, on: Boolean) =
         send(context, "batteryfill") { putExtra("on", on) }
+
+    fun setHyperLightCompat(context: Context, on: Boolean) =
+        send(context, "hyperlightcompat") { putExtra("on", on) }
 
     fun setChargeIsland(context: Context, on: Boolean) =
         send(context, "chargeisland") { putExtra("on", on) }
@@ -964,6 +969,7 @@ object ModuleBridge {
             hideFingerprint = b.getBoolean("hidefp", false),
             lockIsland = b.getBoolean("lockisland", false),
             batteryFill = b.getBoolean("batteryfill", false),
+            hyperLightCompat = b.getBoolean("hyperlightcompat", false),
             chargeIsland = b.getBoolean("chargeisland", false),
             fodAfterFace = b.getBoolean("fodface", false),
             coverFlip = b.getBoolean("coverflip", false),

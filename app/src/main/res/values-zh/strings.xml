@@ -670,4 +670,6 @@
     <string name="extension_group_appearance">外观</string>
     <string name="extension_group_lyrics">歌词</string>
     <string name="extension_group_timing">时间</string>
+    <string name="hyperlight_compat">HyperLight 通知锁屏一体兼容</string>
+    <string name="hyperlight_compat_summary">HyperLight 把锁屏整体拉下来当通知中心用时，让封面、时钟、媒体卡、歌词和超级岛跟着保持显示。未装 HyperLight 或不用下拉通知中心时不用开。</string>
 </resources>

@@ -669,4 +669,6 @@
     <string name="extension_group_appearance">Appearance</string>
     <string name="extension_group_lyrics">Lyrics</string>
     <string name="extension_group_timing">Timing</string>
+    <string name="hyperlight_compat">HyperLight unlocked notification centre</string>
+    <string name="hyperlight_compat_summary">Keep the cover, clock, media card, lyrics and super islands on screen while HyperLight drags the lock screen down as the notification centre. Not needed without HyperLight.</string>
 </resources>

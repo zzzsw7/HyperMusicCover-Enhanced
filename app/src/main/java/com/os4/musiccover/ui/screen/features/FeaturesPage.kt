@@ -299,6 +299,16 @@ internal fun TweaksPageView(
                         },
                     )
                     SwitchPreference(
+                        title = stringResource(R.string.hyperlight_compat),
+                        summary = stringResource(R.string.hyperlight_compat_summary),
+                        checked = module.hyperLightCompat,
+                        enabled = module.alive,
+                        onCheckedChange = {
+                            module = module.copy(hyperLightCompat = it)
+                            ModuleBridge.setHyperLightCompat(context, it)
+                        },
+                    )
+                    SwitchPreference(
                         title = stringResource(R.string.charge_island),
                         summary = stringResource(R.string.charge_island_summary),
                         checked = module.chargeIsland,

@@ -715,13 +715,26 @@ internal object LockIslands {
         else -> listOf(key)
     }
 
-    private fun invalidate(reason: String) {
+    internal fun invalidate(reason: String) {
         val f = filter?.get() ?: return
         // Each is a rebuild of the whole notification list on the next frame (3-8ms on the lock
         // screen); named in a system trace, so the ones landing mid-animation can be told apart.
         traced("MC li.invalidate $reason") {
             runCatching { Xp.callMethod(f, "invalidateList", "MusicCover: $reason") }
         }
+    }
+
+    /**
+     * HyperLight 的下拉通知中心退出了，而真实锁屏并没有回来：把兼容期间撑住的列表复位。
+     * 不做 setActive(false) —— 岛自己会按 keyguardShowing() 的答案收敛。
+     */
+    fun onCompatExited() {
+        invalidate("hyperlight-exit")
+    }
+
+    /** HyperLight 兼容进入：列表按锁屏重新读一次（invalidate 是 internal，Java 侧调不到）。 */
+    fun refreshForCompat() {
+        invalidate("hyperlight-enter")
     }
 
     /**
