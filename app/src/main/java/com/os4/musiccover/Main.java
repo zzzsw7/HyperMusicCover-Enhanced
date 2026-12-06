@@ -154,7 +154,7 @@ public class Main extends XposedModule {
     static volatile boolean sVideoCoverBlurred;
 
     /** HyperLight 的「通知锁屏一体」兼容：锁屏其实还在显示（见 HyperLightCompat）。 */
-    static volatile boolean sHyperLightCompat;
+    static volatile boolean sHyperLightCompat = true;
 
     static volatile View sContainer;
     private static volatile Class<?> sContainerCls;

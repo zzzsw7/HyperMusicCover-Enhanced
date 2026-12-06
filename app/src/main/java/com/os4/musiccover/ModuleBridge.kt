@@ -117,7 +117,7 @@ object ModuleBridge {
         /** Battery level fill without the number. See Main.sBatteryFill. */
         val batteryFill: Boolean = false,
         /** HyperLight 的「通知锁屏一体」兼容：解锁下拉通知中心时锁屏内容跟着走。 See Main.sHyperLightCompat. */
-        val hyperLightCompat: Boolean = false,
+        val hyperLightCompat: Boolean = true,
         /** Charging island instead of the full-screen charging animation. See Main.sChargeIsland. */
         val chargeIsland: Boolean = false,
         /** Take the fingerprint away (touch area included) after a face unlock. See Main.sFodFace. */
