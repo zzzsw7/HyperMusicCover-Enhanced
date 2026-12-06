@@ -671,5 +671,5 @@
     <string name="extension_group_lyrics">歌词</string>
     <string name="extension_group_timing">时间</string>
     <string name="mini_shade_glass">使用通知中心亮色玻璃</string>
-    <string name="mini_shade_glass_summary">未开启「柔光玻璃统一」时，岛和快捷按钮改用下拉通知中心的亮色玻璃参数（需关掉上面的自定义背景模糊）。</string>
+    <string name="mini_shade_glass_summary">开启后，岛和快捷按钮改用下拉通知中心的亮色玻璃参数；关闭时保持模块默认材质（需关掉上面的自定义背景模糊）。</string>
 </resources>

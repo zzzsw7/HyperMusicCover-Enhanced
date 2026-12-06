@@ -2038,9 +2038,11 @@ object MiniPlayerRuntime {
         // Straight from the row's own resources when they are there: the card's recorded layer
         // is a dark #99000000 element, and replaying it made the island read darker than the
         // notification rows beside it. Falls through to the recipe when a resource is renamed.
+        // Off (the default) keeps the module's own material - the recipe replay below. On, the
+        // pill and the discs wear the pulled-down centre's brighter glass instead.
         val shadeGlass = JSONObject(configJson(view.context))
             .optBoolean(MiniPlayerConfig.SHADE_GLASS)
-        if (IslandMaterialDirect.dress(view, classLoader, shadeGlass, cardEffect)) {
+        if (shadeGlass && IslandMaterialDirect.dress(view, classLoader, true, cardEffect)) {
             dressedViews.add(view)
             aodDimArgs?.let { run { dimView(view, it) } }
             return
