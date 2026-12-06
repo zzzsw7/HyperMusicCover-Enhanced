@@ -2246,10 +2246,6 @@ private class MiniPlayerController(
      */
     private fun followShortcuts() {
         val view = player ?: return
-        // This runs before updateDiscs' own call, a frame ahead of it: on the first frame of the
-        // doze the pill followed the buttons' transition values before the hold was set, and
-        // widened for that one frame - the "jolt" at screen-off.
-        holdButtonsThroughDoze()
         // A spread without an island left in the pill owns its frame.
         if (spread != null && spread?.rowSeats == null) {
             view.setAnimationMatrix(null)
@@ -10872,10 +10868,7 @@ private class MiniPlayerController(
             // In the disc's own parent's pixels: whatever that parent is doing - the doze's zoom
             // on keyguard_root_view - the disc is already drawn with.
             if (!drawnCentre(button, discPoint, discInverse)) continue
-            // Held through the doze, the buttons are the OEM's and may be scaled by its own
-            // animation for a few frames: the disc stays its size instead of ballooning with
-            // them (the same jolt, seen on the torch and camera circles).
-            val zoom = if (holdButtons) 1f else drawnZoom(button, discInverse)
+            val zoom = drawnZoom(button, discInverse)
             val outward = if (side == 0) -1f else 1f
             val cx = discPoint[0] + outward * squeeze.discShift(side) * d * zoom
             // The doze's "gone" is judged on the fade on screen; what is written is the part
