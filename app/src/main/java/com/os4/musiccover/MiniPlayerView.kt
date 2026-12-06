@@ -960,6 +960,11 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
         textColumn.alpha = a
         toggle.alpha = a
         toggle2.alpha = a * secondShown
+        // The content can go before the glass does - an island switch fades the old content
+        // out over a frame that stays. Left at alpha 1, that empty glass shell hangs there for
+        // the few frames in between and reads as a flash (screen recording, 13.78s). With no
+        // content left there is nothing for it to hold.
+        if (!morphing) materialLayer.alpha = if (a <= 0.02f) 0f else 1f
     }
 
     /**

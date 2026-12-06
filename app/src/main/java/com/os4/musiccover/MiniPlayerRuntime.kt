@@ -3968,7 +3968,12 @@ private class MiniPlayerController(
         // position(), not sprung from there.
         rowKnown = false
         // The first frame drawn is already the small circle, not the whole pill for one frame.
-        if (!applyAppear()) view.setContentAlpha(0f)
+        if (!applyAppear()) {
+            // Nothing to draw this frame: take the whole layer, glass included, rather than
+            // leave an empty shell until the animation picks it up again.
+            view.setContentAlpha(0f)
+            view.alpha = 0f
+        }
         Choreographer.getInstance().removeFrameCallback(appearFrame)
         Choreographer.getInstance().postFrameCallback(appearFrame)
     }
