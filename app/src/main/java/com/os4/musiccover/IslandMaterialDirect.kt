@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.os4.musiccover
+
+import android.content.Context
+import android.view.View
+import android.widget.ImageView
+
+/**
+ * Dress a pill or a shortcut disc straight from SystemUI's own notification-row material.
+ *
+ * <p>The recipe replay ([MiniPlayerRuntime.material]) copies whatever calls the media card's
+ * effect makes, and that card's background is a dark element - `#99000000` - tinting a blur an
+ * ancestor provides. On the lock screen that reads darker than the notification rows beside it,
+ * and the container's blur radius was scaled a second time on the way through.
+ *
+ * <p>This path does what a notification row does: the blend from `notification_element_blend_*`,
+ * the soft glass array from `notification_glass_params_*`, `setMiViewMaterialTypeCompat(1)` and
+ * an SDF bound, with no background drawable at all. `shadeGlass` picks the shade's brighter
+ * parameter set instead of the keyguard's (HyperLight's glass unification, when off, leaves the
+ * keyguard on its darker set).
+ *
+ * <p>Every reflection here is by name. A renamed resource or a changed signature throws, and
+ * [dress] returns false: the caller keeps its recipe replay, so a ROM change costs the look,
+ * never a crash.
+ */
+internal object IslandMaterialDirect {
+
+    private const val SYS = "com.android.systemui"
+    private const val GLASS_LEN = 42
+
+    /** True when the element now wears the direct material; false to fall back to the recipe. */
+    fun dress(view: ImageView, classLoader: ClassLoader, shadeGlass: Boolean, effect: String?): Boolean =
+        runCatching {
+            val ctx = view.context
+            val res = ctx.resources
+            fun id(type: String, name: String): Int =
+                res.getIdentifier(name, type, SYS).also { require(it != 0) { "no $type/$name" } }
+
+            val miBlur = Class.forName("com.miui.systemui.util.MiBlurCompat", false, classLoader)
+            val miGlass = Class.forName("com.miui.systemui.util.MiGlassCompat", false, classLoader)
+            val util = Class.forName(
+                "com.android.systemui.statusbar.notification.utils.NotificationUtil", false, classLoader)
+
+            val blurOpened = miBlur.getDeclaredMethod("getBackgroundBlurOpened", Context::class.java)
+                .apply { isAccessible = true }.invoke(null, ctx) as? Boolean ?: true
+            require(blurOpened) { "background blur closed" }
+
+            val name = effect.orEmpty()
+            val fullAod = name.contains("FullAod")
+            val onKeyguard = name.contains("OnKeyguard")
+            val glass = name.isEmpty() || name.contains("Glass")
+
+            // Whatever the element wore before goes first, the way the binder clears an effect.
+            miBlur.getDeclaredMethod("setMiViewBlurModeCompat", Int::class.javaPrimitiveType, View::class.java)
+                .apply { isAccessible = true }.invoke(null, 0, view)
+            miBlur.getDeclaredMethod("clearMiBackgroundBlendColorCompat", View::class.java)
+                .apply { isAccessible = true }.invoke(null, view)
+            miGlass.getDeclaredMethod("setMiGlassCompat", View::class.java, FloatArray::class.java)
+                .apply { isAccessible = true }.invoke(null, view, FloatArray(GLASS_LEN))
+            miGlass.getDeclaredMethod("setMiViewMaterialTypeCompat", Int::class.javaPrimitiveType, View::class.java)
+                .apply { isAccessible = true }.invoke(null, 0, view)
+
+            view.setImageDrawable(null)
+            view.background = null
+
+            // The row's tint. The keyguard's blend is the darker one; the shade's is what
+            // HyperLight's glass unification hands the rows pulled down over the lock screen.
+            val prefix = if (shadeGlass) "notification_element_blend_shade"
+                         else if (onKeyguard && !fullAod) "notification_element_blend_keyguard"
+                         else "notification_element_blend_shade"
+            val c1 = res.getColor(id("color", "${prefix}_color_1"), ctx.theme)
+            val m1 = res.getInteger(id("integer", "${prefix}_mode_1"))
+            val c2 = res.getColor(id("color", "${prefix}_color_2"), ctx.theme)
+            val m2 = res.getInteger(id("integer", "${prefix}_mode_2"))
+
+            miGlass.getDeclaredMethod("setMiViewMaterialTypeCompat", Int::class.javaPrimitiveType, View::class.java)
+                .apply { isAccessible = true }.invoke(null, 0, view)
+            util.getDeclaredMethod("applyElementViewBlend", Context::class.java, View::class.java,
+                Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+                .invoke(null, ctx, view, true, c1, m1, c2, m2, false)
+
+            if (glass) {
+                val array = when {
+                    fullAod -> "notification_glass_params_full_aod"
+                    shadeGlass || !onKeyguard -> "notification_glass_params_normal"
+                    else -> "notification_glass_params_on_keyguard"
+                }
+                val raw = res.getStringArray(id("array", array))
+                val params = FloatArray(raw.size) { raw[it].toFloat() }
+                miGlass.getDeclaredMethod("setMiGlassCompat", View::class.java, FloatArray::class.java)
+                    .apply { isAccessible = true }.invoke(null, view, params)
+                miGlass.getDeclaredMethod("setMiViewMaterialTypeCompat", Int::class.javaPrimitiveType, View::class.java)
+                    .apply { isAccessible = true }.invoke(null, 1, view)
+                sdf(view, classLoader)
+            }
+            true
+        }.getOrDefault(false)
+
+    /** The glass draws through an SDF surface; a pill wider than the row's bound loses its rim. */
+    private fun sdf(view: View, classLoader: ClassLoader) {
+        runCatching {
+            val dm = view.resources.displayMetrics
+            val maxW = maxOf(view.width, dm.widthPixels).toFloat()
+            val maxH = maxOf(view.height, (200f * dm.density).toInt()).toFloat()
+            Class.forName("com.miui.systemui.util.MiGlassCompat", false, classLoader)
+                .getDeclaredMethod("setMiGlassSdfMaxSizeCompat", View::class.java,
+                    Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(null, view, maxW, maxH)
+        }
+    }
+}

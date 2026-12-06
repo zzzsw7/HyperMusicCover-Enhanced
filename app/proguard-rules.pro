@@ -19,5 +19,10 @@
 # field names; renamed, every one of them came back null.
 -keepclassmembers class com.os4.musiccover.MediaCardRuntime$FlipViews { <fields>; }
 
--repackageclasses
+# HyperLight's notification material hooks match their target by a substring of Class.getName()
+# ("NotificationBackgroundView"), and its NSSL-only liquid glass hook matches the exact FQN of
+# SystemUI's own view. This element is named to hit the first and miss the second, so the simple
+# name must survive R8 - and -repackageclasses at the end of this file would rename it.
+-keepnames class com.os4.musiccover.IslandNotificationBackgroundView
 
+-repackageclasses

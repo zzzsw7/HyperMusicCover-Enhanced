@@ -417,7 +417,7 @@ internal object ColorOsPill {
  * rim follows the waist and the crescents too.
  */
 internal class GooGlass(context: Context) : FrameLayout(context) {
-    private val element = MaterialElement(context)
+    private val element = IslandNotificationBackgroundView(context)
     private val local = Path()
     private var dressWith: ((ImageView) -> Unit)? = null
     private var dressedAs = -1

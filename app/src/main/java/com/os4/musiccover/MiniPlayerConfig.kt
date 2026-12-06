@@ -17,6 +17,9 @@ object MiniPlayerConfig {
     const val BACKGROUND_BLUR_RADIUS = "backgroundBlurRadiusDp"
     const val BACKGROUND_BLUR_BRIGHTNESS = "backgroundBlurBrightness"
 
+    /** 未开「柔光玻璃统一」时，岛和圆盘改用下拉通知中心的亮色玻璃参数。 */
+    const val SHADE_GLASS = "shadeGlass"
+
     @JvmStatic fun blurBrightness(value: Double): Float =
         if (value.isFinite()) value.toFloat().coerceIn(0f, 100f) else 80f
 
@@ -126,6 +129,7 @@ object MiniPlayerConfig {
         BACKGROUND_BLUR to false,
         BACKGROUND_BLUR_RADIUS to 30f,
         BACKGROUND_BLUR_BRIGHTNESS to 80f,
+        SHADE_GLASS to false,
     )
 
     /** Automatic entry requires an island to return to; explicit scene restoration bypasses it. */

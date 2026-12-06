@@ -220,6 +220,13 @@ private fun MiniPlayerPage(blur: Boolean, refreshKey: Int, onBack: () -> Unit) {
                             onValueChange = { push(MiniPlayerConfig.BACKGROUND_BLUR_BRIGHTNESS, it) })
                     }
                 }
+                Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    SwitchPreference(title = stringResource(R.string.mini_shade_glass),
+                        summary = stringResource(R.string.mini_shade_glass_summary),
+                        checked = config.optBoolean(MiniPlayerConfig.SHADE_GLASS),
+                        enabled = alive && config.optBoolean(MiniPlayerConfig.ENABLED),
+                        onCheckedChange = { push(MiniPlayerConfig.SHADE_GLASS, it) })
+                }
             }
         }
     }

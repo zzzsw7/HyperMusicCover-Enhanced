@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 /** HyperChanger's compact card, hosted in SystemUI's shortcut area. */
 internal class MiniPlayerView(context: Context) : FrameLayout(context) {
-    private var materialLayer = MaterialElement(context)
+    private var materialLayer = IslandNotificationBackgroundView(context)
     private val artwork = ImageView(context)
 
     /**
@@ -196,7 +196,7 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
                 // another effect: the same one dressed with new values keeps its layer, and the
                 // animation running in it (PR #15).
                 removeView(materialLayer)
-                materialLayer = MaterialElement(context).apply {
+                materialLayer = IslandNotificationBackgroundView(context).apply {
                     scaleType = ImageView.ScaleType.FIT_XY
                     clipToOutline = true
                     shape = this@MiniPlayerView.outlineProvider
@@ -211,7 +211,7 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
             }
             applyMaterial(materialLayer)
             // The card's recipe gives the layer its own 24dp outline; the pill's shape - and the
-            // morph's changing corner - is ours. MaterialElement keeps it so between dressings
+            // morph's changing corner - is ours. IslandNotificationBackgroundView keeps it so between dressings
             // too: the AOD's dim sets the card's corner again every frame.
             materialLayer.outlineProvider = outlineProvider
             materialLayer.clipToOutline = true
