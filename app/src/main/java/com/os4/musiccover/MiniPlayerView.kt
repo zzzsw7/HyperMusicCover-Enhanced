@@ -812,7 +812,9 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
         }
         translationX = box.x - xy[0] - left
         translationY = box.y - xy[1] - top
-        materialLayer.alpha = materialAlpha.coerceIn(0f, 1f)
+        // An island switch runs in a morph, where the glass has its own alpha: with no
+        // content left to sit in it, the shell goes too (the empty-pill flash, 13.78s).
+        materialLayer.alpha = (if (contentAlpha <= 0.02f) 0f else materialAlpha).coerceIn(0f, 1f)
         // Moving and resizing in the row, the play button keeps to the frame's right end. The
         // layout is already at the new width: laid out there, the button jumped to where the
         // pill was going the moment it set off, and the pill caught up with it (2026-09-25).
