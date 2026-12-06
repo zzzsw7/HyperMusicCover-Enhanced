@@ -28,11 +28,17 @@ internal object IslandMaterialDirect {
     private const val SYS = "com.android.systemui"
     private const val GLASS_LEN = 42
 
+    @Volatile private var loggedShape = ""
+
     /** True when the element now wears the direct material; false to fall back to the recipe. */
     fun dress(view: ImageView, classLoader: ClassLoader, shadeGlass: Boolean, effect: String?): Boolean =
         runCatching {
             val ctx = view.context
             val res = ctx.resources
+            // The element only tints and shapes a blur that an ancestor provides. Without this
+            // the pill is the tint alone - flat and lighter than the notification rows beside
+            // it, which is what the recipe replay was doing for the container as well.
+            prepareContainer(view, classLoader)
             fun id(type: String, name: String): Int =
                 res.getIdentifier(name, type, SYS).also { require(it != 0) { "no $type/$name" } }
 
@@ -95,8 +101,44 @@ internal object IslandMaterialDirect {
                     .apply { isAccessible = true }.invoke(null, 1, view)
                 sdf(view, classLoader)
             }
+            val shape = (if (shadeGlass) "shade" else "keyguard") + "/" + (effect ?: "none")
+            if (loggedShape != shape) {
+                loggedShape = shape
+                Xp.log("MCMini: island direct tint=$prefix glass=$glass effect=$name")
+            }
             true
         }.getOrDefault(false)
+
+    /**
+     * Make the element's parent the blur container the row's material expects, the way
+     * NotificationUtil.applyContainerViewBlur does for a notification card.
+     */
+    private fun prepareContainer(view: ImageView, classLoader: ClassLoader) {
+        val container = view.parent as? View ?: return
+        val ctx = view.context
+        val res = ctx.resources
+        runCatching {
+            Class.forName("com.android.systemui.statusbar.notification.utils.NotificationUtil",
+                false, classLoader)
+                .getMethod("applyContainerViewBlur", Context::class.java, View::class.java,
+                    Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType)
+                .invoke(null, ctx, container, 0, 0, false)
+        }
+        runCatching {
+            val small = res.getIdentifier("notification_glass_small_blur_max_radius", "dimen", SYS)
+            val big = res.getIdentifier("notification_glass_big_blur_max_radius", "dimen", SYS)
+            if (small != 0 && big != 0) {
+                View::class.java.getMethod("setMiGlassBlurRadius",
+                    Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                    .invoke(container, res.getDimensionPixelSize(small), res.getDimensionPixelSize(big))
+            }
+        }
+        runCatching {
+            Class.forName("miuix.core.util.MiuiBlurUtils", false, classLoader)
+                .getMethod("setMiBlurWinType", View::class.java).invoke(null, container)
+        }
+    }
 
     /** The glass draws through an SDF surface; a pill wider than the row's bound loses its rim. */
     private fun sdf(view: View, classLoader: ClassLoader) {
