@@ -122,10 +122,9 @@ jobs:
           CODE=$((10101400 + MC_CODE))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           chmod +x gradlew
-          # 1.1.7 起上游把 applicationId 换成了 top.yzc26623.HMCEnhanced；本 fork 暂时继续
-          # 用旧包名安装（版本号也只能停在 1.1.7），所以显式走 legacy 变体。
+          # 上游 1.1.7 起 applicationId 是 top.yzc26623.HMCEnhanced；本 fork 已跟进迁移，
+          # 不再构建 legacy 变体（旧包名只能是 1.1.7，往后都走新包）。
           ./gradlew assembleRelease --no-daemon --stacktrace \
-            -PmcLegacy=true \
             -PmcVersionCode="$CODE" \
             -PmcVersionName="$BASE-en.$MC_CODE"
 
@@ -133,8 +132,10 @@ jobs:
         if: steps.upstream.outputs.skip == '0'
         run: |
           mkdir -p out
+          # 新包的资产名：UpdateApi / PackageMigrationPolicy 按 BuildConfig.LEGACY 选前缀，
+          # 新包找的是 HMCEnhanced-v*。
           cp app/build/outputs/apk/release/app-release.apk \
-             "out/HyperMusicCover-Enhanced-${{ steps.upstream.outputs.tag }}.apk"
+             "out/HMCEnhanced-${{ steps.upstream.outputs.tag }}.apk"
           ls -l out
 
       - name: Publish release
@@ -156,4 +157,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
             --notes-file notes.md \
-            "out/HyperMusicCover-Enhanced-$TAG.apk"
+            "out/HMCEnhanced-$TAG.apk"
