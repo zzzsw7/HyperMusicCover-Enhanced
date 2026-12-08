@@ -122,7 +122,10 @@ jobs:
           CODE=$((10101400 + MC_CODE))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           chmod +x gradlew
+          # 1.1.7 起上游把 applicationId 换成了 top.yzc26623.HMCEnhanced；本 fork 暂时继续
+          # 用旧包名安装（版本号也只能停在 1.1.7），所以显式走 legacy 变体。
           ./gradlew assembleRelease --no-daemon --stacktrace \
+            -PmcLegacy=true \
             -PmcVersionCode="$CODE" \
             -PmcVersionName="$BASE-en.$MC_CODE"
 

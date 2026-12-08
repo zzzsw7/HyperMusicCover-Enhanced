@@ -2033,19 +2033,18 @@ object MiniPlayerRuntime {
         false
     }
 
-    internal fun material(view: ImageView, classLoader: ClassLoader) {
-        if (configuredBackground(view)) return
-        // Straight from the row's own resources when they are there: the card's recorded layer
-        // is a dark #99000000 element, and replaying it made the island read darker than the
-        // notification rows beside it. Falls through to the recipe when a resource is renamed.
-        // Off (the default) keeps the module's own material - the recipe replay below. On, the
-        // pill and the discs wear the pulled-down centre's brighter glass instead.
-        val shadeGlass = JSONObject(configJson(view.context))
-            .optBoolean(MiniPlayerConfig.SHADE_GLASS)
-        if (shadeGlass && IslandMaterialDirect.dress(view, classLoader, true, cardEffect)) {
-            dressedViews.add(view)
-            aodDimArgs?.let { run { dimView(view, it) } }
-            return
+    /** [pill] off: a view that is not the pill's (the MIX Flip's outer card), so not the pill's own blur setting. */
+    internal fun material(view: ImageView, classLoader: ClassLoader, pill: Boolean = true) {
+        if (pill && configuredBackground(view)) return
+        // 本 fork 的亮色玻璃：只在 pill 上、且开关打开时才走直读资源那条路；关着仍走下面的 recipe。
+        if (pill) {
+            val shadeGlass = JSONObject(configJson(view.context))
+                .optBoolean(MiniPlayerConfig.SHADE_GLASS)
+            if (shadeGlass && IslandMaterialDirect.dress(view, classLoader, true, cardEffect)) {
+                dressedViews.add(view)
+                aodDimArgs?.let { run { dimView(view, it) } }
+                return
+            }
         }
         // Clear only our previous custom blur before replaying the native recipe.
         if (configuredBackdropViews.remove(view) == true) runCatching {
@@ -2076,7 +2075,9 @@ object MiniPlayerRuntime {
                     Int::class.javaPrimitiveType).invoke(container,
                     res.getDimensionPixelSize(id("dimen", "notification_glass_small_blur_max_radius")),
                     res.getDimensionPixelSize(id("dimen", "notification_glass_big_blur_max_radius")))
-                runCatching {
+                // Not on the outer card: in the lock screen's window, a touch that starts pulling the
+                // control center swapped that source and the card flashed white.
+                if (pill) runCatching {
                     Class.forName("miuix.core.util.MiuiBlurUtils", false, classLoader)
                         .getMethod("setMiBlurWinType", View::class.java).invoke(null, container)
                 }
@@ -2092,9 +2093,13 @@ object MiniPlayerRuntime {
                     call.method.invoke(null, *args)
                 }
             }
-            dressedViews.add(view)
-            // Dressed in the AOD - a small island coming up there: dimmed as the rest are.
-            aodDimArgs?.let { run { dimView(view, it) } }
+            // The outer card is not one: the inner screen's AOD dim, which also runs on a touch of
+            // the outer lock screen, flashed it white.
+            if (pill) {
+                dressedViews.add(view)
+                // Dressed in the AOD - a small island coming up there: dimmed as the rest are.
+                aodDimArgs?.let { run { dimView(view, it) } }
+            }
         }.onFailure { error ->
             val cause = (error as? java.lang.reflect.InvocationTargetException)?.targetException ?: error
             if (!materialFailed) {
@@ -12987,7 +12992,7 @@ private class MiniPlayerController(
             return
         }
         val keyguardOwned = enabled && sessionUsable &&
-            !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked()
+            !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked() && !Main.flipOuterScreen(context)
         // The lock screen's own choice of pill or card holds through everything that passes over
         // the lock screen - the doze, the PIN pad, the control centre. It used to be dropped
         // for each of them, so the card came back for the doze and for every swipe that raised
@@ -13007,7 +13012,7 @@ private class MiniPlayerController(
         // The discs are the lock screen's, not the row's: with no island at all - no music, no
         // notification, or the last one pulled out as its row - the torch and camera kept losing
         // their glass (2026-09-25, and #10/#17 after it). They stay wherever the row could be.
-        discsWanted = enabled && !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked()
+        discsWanted = enabled && !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked() && !Main.flipOuterScreen(context)
         rowWanted = keyguardOwned || discsWanted && LockIslands.releasedKeys().isNotEmpty()
         // The control centre stands in for the lock screen's scene block, not for the row being
         // presentable at all. Tapped into the cover, the music is still the pill's choice - the

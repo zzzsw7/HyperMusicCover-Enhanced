@@ -115,7 +115,7 @@ internal object MediaOutputVisualizer {
         if (!active) stopCapture()
         val colors = IslandAudioVisualizer.nativeColors()
         visible.forEach {
-            colors?.let { colors -> it.colors(colors.first, colors.second) }
+            (colors ?: it.artColors())?.let { colors -> it.colors(colors.first, colors.second) }
             it.present()
             if (lease == null || !it.playing()) it.render(levelsZero)
         }
@@ -179,7 +179,7 @@ internal object MediaOutputVisualizer {
             spectrum.copyTo(levels)
             val aodColors = if (aod) IslandAudioVisualizer.nativeColors() else null
             states.values.forEach {
-                aodColors?.let { colors -> it.colors(colors.first, colors.second) }
+                (aodColors ?: if (aod) it.artColors() else null)?.let { colors -> it.colors(colors.first, colors.second) }
                 if (it in visible) {
                     it.present()
                     it.render(if (it.playing()) levels else levelsZero)
@@ -255,20 +255,46 @@ internal object MediaOutputVisualizer {
         }
         fun removeLayoutListener() { album.get()?.removeOnLayoutChangeListener(layout) }
         fun colors(top: Int, bottom: Int) { bars.colors(top, bottom); aodBars.colors(top, bottom) }
+
+        private var artFrom: Drawable? = null
+        private var art: Pair<Int, Int>? = null
+
+        /**
+         * With no island to take the gradient from (the MIX Flip's outer screen has none), the
+         * artwork's own two colours, at the alpha HyperOS gives the island's (0x99).
+         */
+        fun artColors(): Pair<Int, Int>? {
+            val d = album.get()?.drawable ?: return null
+            if (d === artFrom) return art
+            artFrom = d
+            art = runCatching {
+                val b = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    ?: android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).also {
+                        val c = android.graphics.Canvas(it)
+                        d.copyBounds(rect); d.setBounds(0, 0, 64, 64); d.draw(c); d.bounds = rect
+                    }
+                val c = MediaCardColorExtractor.extractThemePalette(b, 2).onBlackBackground
+                fun soft(x: Int) = (x and 0xFFFFFF) or 0x99000000.toInt()
+                if (c.isEmpty()) null else soft(c[0]) to soft(c.getOrElse(1) { c[0] })
+            }.getOrNull()
+            return art
+        }
         fun hasAodOverlay() = aodHost?.get() != null
         fun reconcileOwnership() {
             val v = icon.get()
             if (!enabled || !selected() || v?.isAttachedToWindow != true || (!awake && !aod)) {
                 restore()
-            } else if (aod) {
+            } else if (aod && !outer(v)) {
                 if (lockScreenCapable && Main.keyguardLocked()) replace(aodBlank) else restore()
             } else {
                 if (hasAodOverlay()) removeAod()
                 replace()
             }
         }
-        fun present() { if (aod) showAod() else { removeAod(); replace() } }
-        fun render(values: FloatArray) { if (aod) aodBars.step(values, 6f) else bars.step(values) }
+        // The MIX Flip's outer card stays as it is in AOD, so its wave stays in its own button.
+        private fun aodOverlay() = aod && icon.get()?.let { outer(it) } != true
+        fun present() { if (aodOverlay()) showAod() else { removeAod(); replace() } }
+        fun render(values: FloatArray) { if (aodOverlay()) aodBars.step(values, 6f) else if (aod) bars.step(values, 6f) else bars.step(values) }
 
         fun visibleOnAod(): Boolean {
             // Big-cover mode hides the thumbnail, but the player itself remains visible.
@@ -308,6 +334,12 @@ internal object MediaOutputVisualizer {
                 (centerX + size * .5f).toInt(), (centerY + size * .5f).toInt())
             if (aodHost?.get() == null) { host.overlay.add(aodBars); aodHost = WeakReference(host) }
             suppressNativeButton()
+        }
+
+        private fun outer(v: View): Boolean {
+            var p: View? = v
+            while (p != null) { if (p.javaClass.name.endsWith("FlipRowContainer")) return true; p = p.parent as? View }
+            return false
         }
 
         private fun suppressNativeButton() {

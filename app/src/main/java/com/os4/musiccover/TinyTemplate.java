@@ -13,7 +13,7 @@ import java.util.List;
  * Its picture is not the wallpaper engine's: each lock style (BaseTinyTemplateView) paints its
  * own crop in an ImageView (mWallpaperLayer), with an overlay and a depth subject above it, all
  * over the wallpaper window that already holds the cover. While the cover backdrop is on they
- * go transparent, so the outer screen shows the same cover the inner one does.
+ * are hidden, so the outer screen shows the same cover the inner one does.
  *
  * shortcut: only the backdrop; the cover card, lyrics and controls are not on the outer screen
  * yet, the OEM's small media card stays.
@@ -28,12 +28,18 @@ final class TinyTemplate {
             "com.android.keyguard.tinyPanel.TinyKeyguardPanelViewControllerImpl";
     private static final String[] LAYERS = {"mWallpaperLayer", "mWallpaperCoverLayer", "mDepthViewLayer"};
     private static final List<WeakReference<View>> sViews = new ArrayList<>();
+    /** The template picture layers this class hid behind the cover. Main thread only. */
+    private static final java.util.Set<View> sHiddenLayers =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private static final String CLS_FACE = "com.miui.keyguard.biometrics.faceunlock.MiuiKeyguardFaceUnlockView";
     /** The outer screen's face views this class has lined up with the date. */
     private static final java.util.Set<View> sLeftFaces =
             java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     /** Face views stacked by the lenses: no room for the hint, the icon alone says it. */
     private static final java.util.Set<View> sNoHint =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    /** Every outer screen face view the clock row has placed, by the lenses or on the row. */
+    private static final java.util.Set<View> sOuterFaces =
             java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
     static void install(ClassLoader cl) {
@@ -57,6 +63,23 @@ final class TinyTemplate {
             Xp.hookAll(Xp.findClass(CLS_CONTROLLER, cl), "updateKeyguardWallpaperStateAnim", chain -> {
                 Object r = chain.proceed();
                 if (Boolean.TRUE.equals(chain.getArgs().get(1))) sync();
+                return r;
+            });
+            // Music on: the outer player stays up through AOD and is just there on wake. The OEM
+            // fades the list out on sleep and slides each row in on wake; undo both at once.
+            Xp.hookAll(Xp.findClass(CLS_CONTROLLER, cl), "startWakingUpOrSleepAnimation", chain -> {
+                Object r = chain.proceed();
+                if (!sMediaHeld) return r;
+                Object c = chain.getThisObject();
+                for (String f : new String[]{"mFlipRowContainer", "mTinyNotifInfoLayer"}) {
+                    Object v = Xp.getObjectField(c, f);
+                    if (v instanceof View) {
+                        ((View) v).animate().cancel();
+                        ((View) v).setAlpha(1f);
+                    }
+                }
+                Object rows = Xp.getObjectField(c, "mFlipRowContainerController");
+                if (rows != null) Xp.callMethod(rows, "handleCancelWakeUpAnim");
                 return r;
             });
             // A rotation (or density change) throws the clock's views away and inflates new ones,
@@ -389,12 +412,20 @@ final class TinyTemplate {
             for (int i = sViews.size() - 1; i >= 0; i--) {
                 View v = sViews.get(i).get();
                 if (v == null) sViews.remove(i);
+                // At once on the main thread: posted, the OEM's black pager (painted on every lock
+                // screen show, see updateKeyguardWallpaperStateAnim) showed for frames into the AOD.
+                else if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply(v, on);
                 else v.post(() -> apply(v, on));
             }
         }
     }
 
     private static void apply(View template, boolean on) {
+        try {
+            FlipRings.INSTANCE.ensure(template.getContext());
+        } catch (Throwable t) {
+            Xp.log(Main.TAG + "flip rings skipped: " + t);
+        }
         // shortcut: the black is not put back when the cover goes; the template's own full-screen
         // picture is opaque again by then. Restore it if a style turns out to rely on it.
         if (on) {
@@ -411,7 +442,17 @@ final class TinyTemplate {
         for (String name : LAYERS) {
             try {
                 Object layer = Xp.getObjectField(template, name);
-                if (layer instanceof View) ((View) layer).setAlpha(on ? 0f : 1f);
+                if (!(layer instanceof View)) continue;
+                View v = (View) layer;
+                // Hidden, not faded: the OEM sets these layers' alpha back to 1 itself on the way
+                // into the AOD (resetAnim, applyAlphaForWallpaper), and that one frame of its own
+                // picture stayed on screen as a flash. Only what was hidden here is shown again.
+                if (on && v.getVisibility() == View.VISIBLE) {
+                    v.setVisibility(View.INVISIBLE);
+                    sHiddenLayers.add(v);
+                } else if (!on && sHiddenLayers.remove(v)) {
+                    v.setVisibility(View.VISIBLE);
+                }
             } catch (Throwable ignored) {
                 // A style without that layer.
             }
@@ -553,6 +594,7 @@ final class TinyTemplate {
                 });
             }
         }
+        if (face != null) sOuterFaces.add(face);
         if (clock == null || date == null || date.getWidth() == 0) return;
         android.graphics.Rect lens = lens(layer);
         boolean strip = lens != null && mediaShown(layer.getRootView());
@@ -608,8 +650,9 @@ final class TinyTemplate {
     }
 
     /**
-     * Music on: the clock stacked in the free strip along the lenses (above them, or below them
-     * turned 180 degrees), leaving the screen's top to the media card. The big time scaled to the
+     * Music on: the clock stacked in the free strip along the lenses (above them; with the screen
+     * turned 180 degrees, below them, the stack turned with it: face icon by the lenses, the
+     * notification icons by the far edge), leaving the screen's top to the media card. The big time scaled to the
      * strip's width, the date and, a line under it, the status, centred on the lenses, and the face
      * icon under them all, where it fades out once the face is recognised (see fadeFace()).
      */
@@ -617,50 +660,97 @@ final class TinyTemplate {
                                     View face) {
         float margin = 20f * layer.getResources().getDisplayMetrics().density;
         float cx = lens.exactCenterX();
-        float y = lens.top > 0 ? margin : lens.bottom + margin;
+        // Laid out upright from the far edge; with the slab running down from the top (the screen
+        // turned), each block is put mirrored, from the bottom edge up (see flip()).
+        sFlipH = lens.top > 0 ? Float.NaN : layer.getRootView().getHeight();
         String time = clock.getText().toString();
         float w = clock.getPaint().measureText(time);
         float s = w <= 0f ? 1f : Math.min(1f, (lens.width() - 2f * margin) / w);
-        // The date on top, the big time under it, the status under that: each from its text's own
-        // top, as the fonts' ascents leave a gap as tall as a line above them.
+        // The date, the big time under it, the status under that, set by their ink (the fonts'
+        // ascents and descents leave uneven room), a line's gap apart. y from the block's top.
+        float line = margin * 0.45f;
         String day = date.getText().toString();
         android.graphics.Rect ink = new android.graphics.Rect();
         date.getPaint().getTextBounds(day, 0, day.length(), ink);
-        float dateBase = y - ink.top;
+        float cap = -ink.top;
+        float dateBase = cap;
         float dw = date.getPaint().measureText(day);
-        float[] at = placed(date);
-        put(date, cx - dw / 2f - (at[0] + date.getTotalPaddingLeft()), dateBase - (at[1] + date.getBaseline()), 1f);
+        float clockTop = dateBase + ink.bottom + line;
         clock.getPaint().getTextBounds(time, 0, time.length(), ink);
-        float base = dateBase + date.getPaint().descent() + margin * 0.3f - ink.top * s;
-        at = placed(clock);
-        put(clock, cx - w * s / 2f - (at[0] + clock.getTotalPaddingLeft() * s),
-                base - (at[1] + clock.getBaseline() * s), s);
-        base += clock.getPaint().descent() * s;
+        float clockBase = clockTop - ink.top * s;
+        float block = clockBase + ink.bottom * s;
         if (Main.sFlipStatus) {
-            // Drawn by the date, a line as far down as the time's bottom.
-            base -= date.getPaint().ascent();
-            StatusDrawable.drop(date, base - dateBase);
-            base += date.getPaint().descent();
+            // Drawn by the date, a line under the time's ink.
+            block += line + cap;
+            StatusDrawable.drop(date, block - dateBase);
         }
-        y = base + margin * 0.75f;
+        // The icon row, the date-time-status block and the face icon, spaced evenly through the
+        // strip from the screen's edge to the lenses: edge, gaps and the lenses' clearance alike.
+        android.widget.LinearLayout row = icons(layer, date, margin, lens.width() - 2f * margin);
+        // The icons coming or going: the date block springs to its new place, as between layouts.
+        Boolean hadRow = sHadRow.put(layer, row != null);
+        boolean rowIn = hadRow != null && hadRow != (row != null);
+        if (rowIn) startSpring();
+        int size = Math.round(date.getTextSize());
+        View iv = null;
         if (face != null && face.getWidth() > 0) {
             // The icon itself: the face view runs well below it, with room for the hint.
-            View iv = null;
             try {
                 iv = (View) Xp.getObjectField(face, "mFaceIV");
             } catch (Throwable ignored) {
                 // Laid out unlike the OEM's: the face view stands in for its icon.
             }
             if (iv == null || iv.getWidth() == 0) iv = face;
+        }
+        float glyph = iv == null ? 0f : iv.getHeight();
+        float strip = lens.top > 0 ? lens.top : layer.getRootView().getHeight() - lens.bottom;
+        // Spaced as if the icon row were there: without it, the date block moves up into its place
+        // and the face icon stays put.
+        float used = block + size + glyph;
+        int blocks = 2 + (iv == null ? 0 : 1);
+        float gap = Math.max(margin * 0.5f, (strip - used) / (blocks + 1));
+        float y = gap;
+        if (row != null) {
+            int n = row.getChildCount();
+            float rw = n * size + (n - 1) * Math.round(margin * 0.4f);
+            float[] at = placed(row);
+            put(row, cx - rw / 2f - at[0], flip(y, size) - at[1], 1f);
+            if (rowIn) {
+                // Fades in where it stands, not flown in from the layer's corner.
+                sFrom.remove(row);
+                set(row, sTarget.get(row));
+                row.setAlpha(0f);
+                row.animate().alpha(1f).setDuration(250).start();
+            }
+            y += size + gap;
+        }
+        // The date, time and status as one block, turned as one.
+        float d = flip(y, block);
+        float[] at = placed(date);
+        put(date, cx - dw / 2f - (at[0] + date.getTotalPaddingLeft()), dateBase + d - (at[1] + date.getBaseline()), 1f);
+        at = placed(clock);
+        put(clock, cx - w * s / 2f - (at[0] + clock.getTotalPaddingLeft() * s),
+                clockBase + d - (at[1] + clock.getBaseline() * s), s);
+        y += block + gap;
+        if (row == null) y += size + gap;
+        if (iv != null) {
             float[] fa = placed(face), in = laidOut(iv), out = laidOut(face);
             fa[0] += in[0] - out[0];
             fa[1] += in[1] - out[1];
-            put(face, cx - (fa[0] + iv.getWidth() / 2f), y - fa[1], Float.NaN);
+            put(face, cx - (fa[0] + iv.getWidth() / 2f), flip(y, glyph) - fa[1], Float.NaN);
             sLeftFaces.remove(face);
             sNoHint.add(face);
             // Far below the strip its parents give it.
             unclip(face, layer);
         }
+    }
+
+    /** The screen's height with the screen turned (stripLayout), NaN upright. Main thread only. */
+    private static float sFlipH = Float.NaN;
+
+    /** A block's top, [top] from the far edge upright, mirrored from the bottom edge when turned. */
+    private static float flip(float top, float h) {
+        return Float.isNaN(sFlipH) ? top : sFlipH - top - h;
     }
 
     // ------------------------------------------------------------------ the face icon's exit
@@ -765,14 +855,15 @@ final class TinyTemplate {
                 }
                 Object r = chain.proceed();
                 // Shown by the OEM itself (a miss, or waking), with the same pop.
-                if (sNoHint.contains(v)) iconPivot(v);
+                if (sOuterFaces.contains(v)) iconPivot(v);
                 return r;
             });
             Xp.hookAll(Xp.findClass(CLS_FACE + "$2", cl), "onBiometricAuthenticated", chain -> {
                 Object r = chain.proceed();
                 if (!"FACE".equals(String.valueOf(chain.getArgs().get(0)))) return r;
                 Object face = Xp.getObjectField(chain.getThisObject(), "this$0");
-                if (!(face instanceof View) || !sNoHint.contains(face)) return r;
+                // By the lenses (music) or on the row alike: the padlock blurs out the same way.
+                if (!(face instanceof View) || !sOuterFaces.contains(face)) return r;
                 View v = (View) face;
                 sFaded.add(v);
                 float blur = 16f * v.getResources().getDisplayMetrics().density;
@@ -804,7 +895,7 @@ final class TinyTemplate {
                     ((View) face).setTransitionAlpha(1f);
                     refreshFace((View) face);
                 }
-                if (face instanceof View && sNoHint.contains(face)) popAfterPanel((View) face);
+                if (face instanceof View && sOuterFaces.contains(face)) popAfterPanel((View) face);
                 return r;
             });
         } catch (Throwable t) {
@@ -813,7 +904,71 @@ final class TinyTemplate {
     }
 
     /** The iOS row: the time at the date's size before it on its line, the face icon above. */
+    // ------------------------------------------------------------------ notification icons
+
+    /** The outer list's notifications held back while music is on (MediaCardRuntime): their apps, newest first. */
+    private static volatile java.util.List<String> sNotifIcons = java.util.Collections.emptyList();
+    private static final java.util.Map<View, android.widget.LinearLayout> sIconRows = new java.util.WeakHashMap<>();
+
+    /** Any thread: the list is merged off the main one. */
+    static void notifIcons(java.util.List<String> apps) {
+        if (apps.equals(sNotifIcons)) return;
+        sNotifIcons = apps;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(TinyTemplate::sync);
+    }
+
+    /**
+     * The held-back notifications' apps in a row over the date, their own icons as HyperOS shows
+     * them, each as tall as its text, as many as fit in [width]: the row, shown, for stripLayout to
+     * place, or null when there are none.
+     */
+    private static android.widget.LinearLayout icons(View layer, TextView date, float margin, float width) {
+        java.util.List<String> icons = sNotifIcons;
+        int size = Math.round(date.getTextSize());
+        int gap = Math.round(margin * 0.4f);
+        int fit = (int) ((width + gap) / (size + gap));
+        if (icons.size() > fit) icons = icons.subList(0, Math.max(0, fit));
+        android.widget.LinearLayout row = sIconRows.get(layer);
+        if (icons.isEmpty() || !(layer instanceof android.view.ViewGroup)) {
+            if (row != null) row.setVisibility(View.GONE);
+            return null;
+        }
+        if (row == null) {
+            row = new android.widget.LinearLayout(layer.getContext());
+            sIconRows.put(layer, row);
+        }
+        // Turning the screen, the OEM empties the layer and fills it again: the row went with it.
+        if (row.getParent() != layer) {
+            if (row.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) row.getParent()).removeView(row);
+            ((android.view.ViewGroup) layer).addView(row, new android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (!icons.equals(row.getTag())) {
+            row.removeAllViews();
+            for (int i = 0; i < icons.size(); i++) {
+                android.widget.ImageView iv = new android.widget.ImageView(layer.getContext());
+                try {
+                    iv.setImageDrawable(layer.getContext().getPackageManager().getApplicationIcon(icons.get(i)));
+                } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                    continue;
+                }
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(size, size);
+                if (row.getChildCount() > 0) lp.leftMargin = gap;
+                row.addView(iv, lp);
+            }
+            row.setTag(icons);
+        }
+        if (row.getChildCount() == 0) {
+            row.setVisibility(View.GONE);
+            return null;
+        }
+        row.setVisibility(View.VISIBLE);
+        return row;
+    }
+
     private static void rowLayout(View layer, TextView clock, TextView date, View face) {
+        android.widget.LinearLayout icons = sIconRows.get(layer);
+        if (icons != null) icons.setVisibility(View.GONE);
         // The OEM's own layout, put back after the stack by the lenses.
         put(clock, 0f, 0f, 1f);
         put(date, 0f, 0f, 1f);
@@ -895,7 +1050,22 @@ final class TinyTemplate {
         sync();
     }
 
+    /**
+     * The outer list holds a media card (MediaCardRuntime's merge hook): known before the card is
+     * laid out, which on the way back to the lock screen comes a frame or two after the clock.
+     * Read from that alone, the clock stood in its row for those frames and then flew to the strip.
+     */
+    private static volatile boolean sMediaHeld;
+
+    /** Any thread. */
+    static void mediaHeld(boolean held) {
+        if (held == sMediaHeld) return;
+        sMediaHeld = held;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(TinyTemplate::sync);
+    }
+
     private static boolean mediaShown(View root) {
+        if (sMediaHeld) return true;
         for (View v : sMedia) {
             if (v.isAttachedToWindow() && v.isShown() && v.getRootView() == root) return true;
         }
@@ -905,6 +1075,7 @@ final class TinyTemplate {
     // ------------------------------------------------------------------ spring
 
     private static final java.util.Map<View, Boolean> sStrip = new java.util.WeakHashMap<>();
+    private static final java.util.Map<View, Boolean> sHadRow = new java.util.WeakHashMap<>();
     private static final java.util.Map<View, float[]> sTarget = new java.util.WeakHashMap<>();
     private static final java.util.Map<View, float[]> sFrom = new java.util.WeakHashMap<>();
     private static android.animation.ValueAnimator sSpring;

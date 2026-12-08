@@ -68,8 +68,9 @@ jobs:
           # not), and at 900000+run it offered the official 1.1.1-3 (10101400) as an update - which
           # is how the fork's build got replaced by the stock one on the project's test device.
           ./gradlew assembleRelease --no-daemon --stacktrace \
+            -PmcLegacy=true \
             -PmcVersionCode=$((10101400 + MC_CODE)) \
-            -PmcVersionName="en.$MC_CODE"
+            -PmcVersionName="1.1.7-en.$MC_CODE"
 
       - name: Collect APK
         run: |

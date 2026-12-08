@@ -48,6 +48,10 @@ object MediaCardRuntime {
     /** Labels the media card's own header laid out, so each gets one controller and one pass a frame. */
     private val headerLabels = WeakHashMap<TextView, Boolean>()
     private val layouts = java.util.Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
+    /** The outer card's progress bars, one per row holder. */
+    private val progress = WeakHashMap<Any, FlipProgress>()
+    /** The outer card's tap-to-enlarge artwork, one per row holder. */
+    private val covers = WeakHashMap<Any, FlipCover>()
     private var applying = false
     private var hasOverrides = false
     private var sleeping = false
@@ -55,6 +59,8 @@ object MediaCardRuntime {
     private var flowApi: NativeMusicBgApi? = null
     private data class Material(val effect: Any?, val method: java.lang.reflect.Method, val context: Context)
     private val materials = WeakHashMap<Any, Material>()
+    /** The outer list moved down under a lone media card (mediaLow): its top then, and by how much. */
+    private val lowered = WeakHashMap<View, Pair<Int, Int>>()
     private var refreshedMaterialTheme = 0
     private val materialInFlight = ThreadLocal.withInitial {
         java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
@@ -240,6 +246,87 @@ object MediaCardRuntime {
             chain.thisObject?.let { row -> states.remove(row)?.forEach { it.restore() } }
             chain.proceed().also { TinyTemplate.sync() }
         }
+        // Music on: the outer list holds the media card alone, and the notifications it held back
+        // show as the icons of the three newest ones' apps over the date (TinyTemplate.notifIcons).
+        runCatching { Xp.findClass("com.android.notification.tinypanel.FlipNotifDataStore", loader) }.getOrNull()?.let {
+            Xp.hookAll(it, "merge") { chain ->
+                val result = chain.proceed()
+                val rows = result as? List<*>
+                val media = chain.args.getOrNull(1)
+                if (media == null || rows == null || rows.none { r -> r?.javaClass?.name?.endsWith("FlipMediaEntry") == true }) {
+                    TinyTemplate.notifIcons(emptyList())
+                    TinyTemplate.mediaHeld(false)
+                    return@hookAll result
+                }
+                TinyTemplate.mediaHeld(true)
+                TinyTemplate.notifIcons(heldApps(chain.thisObject, media, chain.args.getOrNull(2) as? List<*>))
+                ArrayList(rows.filter { r -> r?.javaClass?.name?.endsWith("FlipMediaEntry") == true })
+            }
+        }
+        // The media card alone on the outer lock screen sits at the bottom of the list's area, not
+        // up under the clock. With notifications, the list keeps the OEM's top-down order.
+        runCatching { Xp.findClass("com.android.notification.tinypanel.FlipLayoutManager", loader) }.getOrNull()?.let {
+            Xp.hookAll(it, "onLayoutChildren") { chain ->
+                val result = chain.proceed()
+                chain.thisObject?.let { manager -> safely("flip.low") { mediaLow(manager, clazz) } }
+                result
+            }
+        }
+    }
+
+    /**
+     * The notifications the outer list would have shown, by the OEM's own rule (no group
+     * summaries, none the lock screen hides): the apps of the three newest, the player's left out.
+     */
+    private fun heldApps(store: Any?, media: Any, entries: List<*>?): List<String> {
+        val provider = field(store, "mKeyguardNotificationVisibilityProvider")
+        val player = field(media, "packageName")?.toString()
+        return entries.orEmpty().mapNotNull { entry ->
+            if (entry == null) return@mapNotNull null
+            if (runCatching { Xp.callMethod(entry, "isSummaryWithChildren") == true }.getOrDefault(false)) return@mapNotNull null
+            if (provider != null && runCatching {
+                    Xp.callMethod(provider, "shouldHideNotification", entry) == true }.getOrDefault(false)) return@mapNotNull null
+            (field(entry, "mSbn") as? android.service.notification.StatusBarNotification)?.takeIf { it.packageName != player }
+        }.sortedByDescending { it.postTime }.map { it.packageName }.distinct().take(3)
+    }
+
+    private fun mediaLow(manager: Any, media: Class<*>) {
+        val list = field(manager, "mRecyclerView") as? ViewGroup ?: return
+        val lone = list.childCount == 1 &&
+            media.isInstance(Xp.callMethod(list, "getChildViewHolder", list.getChildAt(0)))
+        val height = field(manager, "mRecyclerViewHeight") as? Int
+        val total = field(manager, "mTotalHeight") as? Int
+        // Our own move, kept apart from the translationY the OEM places the list under the clock
+        // with. A parent layout puts the list back at its own top, which ends the move.
+        val moved = lowered[list]?.takeIf { it.first == list.top }?.second ?: 0
+        if (!lone || height == null || total == null || total <= 0 || height <= total) {
+            if (lowered.remove(list) != null) {
+                if (moved != 0) list.offsetTopAndBottom(-moved)
+                // Clipped again: the OEM parks the rows that don't fit just under the list's bottom.
+                clip(list, true)
+            }
+            return
+        }
+        // Past the list's own bottom, down to the screen's, as far from it as the card is from its
+        // nearer side (the left one, or with the screen turned, the right one).
+        val at = IntArray(2).also { list.getLocationInWindow(it) }
+        val card = list.getChildAt(0)
+        val side = minOf(at[0] + card.left, list.rootView.width - at[0] - card.right)
+        val below = (list.rootView.height - (at[1] - moved) - height - side).coerceAtLeast(0)
+        Xp.callMethod(manager, "offsetChildrenVertical", height - total)
+        // The rest of the way the list itself goes down: a card past the list's own bottom took
+        // no touches. Its parent spans the screen.
+        list.offsetTopAndBottom(below - moved)
+        lowered[list] = list.top to below
+        // The wake slides the card up from below: down here, that start lies past the list's
+        // edge, and the card came in cut off along a line.
+        clip(list, false)
+    }
+
+    private fun clip(list: ViewGroup, on: Boolean) {
+        list.clipChildren = on
+        list.clipToPadding = on
+        (list.parent as? ViewGroup)?.apply { clipChildren = on; clipToPadding = on }
     }
 
     private fun bindFlip(row: Any) {
@@ -256,7 +343,54 @@ object MediaCardRuntime {
             }
         state.media = field(row, "mMediaData")
         state.apply()
-        (field(row, "mMediaBg") as? View)?.let { TinyTemplate.media(it) }
+        if (row !in progress) {
+            val item = field(row, "mItemView") as? ViewGroup
+            val end = field(row, "mMediaSeamless") as? View
+            val action = field(row, "mAction2") as? ImageView
+            val title = field(row, "mHeaderTitle") as? TextView
+            // Weakly: the map's value must not keep its key alive.
+            val weak = WeakReference(row)
+            if (item != null && end != null && action != null && title != null)
+                runCatching { progress[row] = FlipProgress(item, album, end, action, title, field(row, "mMediaBg") as? View) { field(weak.get(), "mMediaController") as? android.media.session.MediaController } }
+                    .onFailure { Xp.log("Media card: outer seek row failed: $it") }
+            val art = field(row, "mAlbumArt") as? View
+            // The OEM raises the thumbnail (elevation 30) and it cast a shadow on the card: it keeps the
+            // elevation, not the shadow.
+            art?.apply { outlineAmbientShadowColor = 0; outlineSpotShadowColor = 0 }
+            // A swipe raises the whole card the same way (ItemTouchHelper's drag elevation), and its
+            // shadow showed dark through the glass.
+            listOfNotNull(item, field(row, "itemView") as? View).forEach {
+                it.outlineAmbientShadowColor = 0; it.outlineSpotShadowColor = 0
+            }
+            val bg = field(row, "mMediaBg") as? View
+            if (item != null && bg != null && art != null && row !in covers)
+                runCatching { covers[row] = FlipCover(item, art, album, field(row, "mAppIcon") as? View,
+                    listOfNotNull(title, field(row, "mHeaderArtist") as? View), bg) { field(weak.get(), "mMediaController") as? android.media.session.MediaController } }
+                    .onFailure { Xp.log("Media card: outer cover tap failed: $it") }
+        }
+        (field(row, "mMediaBg") as? View)?.let {
+            runCatching { flipGlass(row, it) }.onFailure { e -> Xp.log("Media card: flip glass failed: $e") }
+            TinyTemplate.media(it)
+        }
+    }
+
+    /**
+     * Soft Glass on the outer card, which the OEM leaves on its plain blur or a flat dark fill
+     * (FlipMediaRowHolder.setPlayerBg): dressed as the pill is, in the inner card's recorded
+     * material with blur through the window on its container. Only over the native background;
+     * a custom one is the card's own.
+     */
+    private fun flipGlass(row: Any, bg: View) {
+        if (setting("notification", "background") != 0 || setting("notification", "flow") != 0) return
+        MiniPlayerRuntime.material(bg as? ImageView ?: return, row.javaClass.classLoader ?: return, pill = false)
+        // A touch on the outer lock screen fades and scales the notification layer
+        // (doTinyKeyguardAlphaAndScale); an alpha under 1 drew the card through an offscreen layer
+        // the glass cannot see out of, and it flashed bright. The fade goes to each view instead.
+        var v = bg.parent as? View
+        while (v != null && v.javaClass.simpleName != "TinyKeyguardPanelView") {
+            v.forceHasOverlappingRendering(false)
+            v = v.parent as? View
+        }
     }
 
     /** The outer card's views under the names [CardState] reads them by. */
@@ -264,6 +398,7 @@ object MediaCardRuntime {
     private class FlipViews(row: Any) {
         @JvmField val albumImageView = field(row, "mAlbumArtImage")
         @JvmField val albumView = field(row, "mAlbumArt")
+        @JvmField val appIcon = field(row, "mAppIcon")
         @JvmField val mediaBg = field(row, "mMediaBg")
         @JvmField val titleText = field(row, "mHeaderTitle")
         @JvmField val artistText = field(row, "mHeaderArtist")

@@ -1,5 +1,6 @@
 package com.os4.musiccover.ui.screen.extensions
 
+import com.os4.musiccover.ui.util.iconColor
 import android.content.Context
 import android.content.res.Resources
 import android.widget.Toast
@@ -224,26 +225,6 @@ private fun StatusChip(status: ExtensionStatus) {
     }), color)
 }
 
-/** An icon's mean colour over its opaque pixels, saturated a little: the glow behind it. */
-private fun glowColor(icon: android.graphics.drawable.Drawable): Color = runCatching {
-    val bitmap = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
-    icon.setBounds(0, 0, 16, 16)
-    icon.draw(android.graphics.Canvas(bitmap))
-    var r = 0L; var g = 0L; var b = 0L; var n = 0L
-    for (x in 0 until 16) for (y in 0 until 16) {
-        val p = bitmap.getPixel(x, y)
-        if (android.graphics.Color.alpha(p) < 200) continue
-        r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
-    }
-    bitmap.recycle()
-    if (n == 0L) return@runCatching Color.Transparent
-    val hsv = FloatArray(3)
-    android.graphics.Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (b / n).toInt(), hsv)
-    hsv[1] = (hsv[1] * 1.3f).coerceAtMost(1f)
-    hsv[2] = hsv[2].coerceAtLeast(.8f)
-    Color(android.graphics.Color.HSVToColor(hsv))
-}.getOrDefault(Color.Transparent)
-
 /**
  * Where an installed extension stands, for its card: [ready] true once it is set up (null while
  * that is not known yet), [run] the next setup step when one can be taken, [busy] while one runs.
@@ -281,8 +262,8 @@ internal suspend fun hasRoot(seconds: Long = 8): Boolean = withContext(Dispatche
 @Composable
 internal fun ExtensionHeroCard(info: ExtensionInfo, release: ReleaseState, summary: String, setup: CardSetup,
     onOpen: () -> Unit, needsScoped: Boolean? = null, animateButton: Boolean,
-    /** A status line of the extension's own under the summary, with its colour. */
-    note: Pair<String, Color>? = null,
+    /** Status lines of the extension's own under the summary, each with its colour. */
+    lines: List<Pair<String, Color>> = emptyList(),
     /** False on a phone the extension cannot run on: no download is offered. */
     offerDownload: Boolean = true) {
     val context = LocalContext.current
@@ -293,7 +274,7 @@ internal fun ExtensionHeroCard(info: ExtensionInfo, release: ReleaseState, summa
         runCatching { context.packageManager.getApplicationIcon(info.release.PACKAGE) }
             .getOrElse { resources.getDrawable(info.fallbackIcon, null) }
     }
-    val glow = remember(icon) { glowColor(icon) }
+    val glow = remember(icon) { iconColor(icon) }
     val ready = installed != null && setup.ready == true
     val releasesPage = info.release.releasesPage.takeIf { release.githubOnly && (installed == null || release.canDownload) }
     val downloading = installed == null || release.canDownload || release.fetching || releasesPage != null
@@ -367,7 +348,7 @@ internal fun ExtensionHeroCard(info: ExtensionInfo, release: ReleaseState, summa
                 Column(Modifier.weight(1f)) {
                     Text(summary, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     info.needs?.let { (pkg, appName) -> NeedsLine(pkg, appName, needsScoped) }
-                    note?.let { (text, color) -> Text(text, fontSize = 12.sp, color = color, modifier = Modifier.padding(top = 4.dp)) }
+                    lines.forEach { (text, color) -> Text(text, fontSize = 12.sp, color = color, modifier = Modifier.padding(top = 4.dp)) }
                     setup.hint?.let { Text(stringResource(it), fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 4.dp)) }
                     if (setup.message.isNotEmpty()) Text(setup.message, fontSize = 12.sp, color = Color(0xFFD64545),
@@ -403,7 +384,7 @@ internal fun ExtensionHeroCard(info: ExtensionInfo, release: ReleaseState, summa
 internal fun ComingSoonCard(name: String, icon: Int, summary: String) {
     val resources = LocalResources.current
     val drawable = remember(icon) { resources.getDrawable(icon, null) }
-    val glow = remember(drawable) { glowColor(drawable) }
+    val glow = remember(drawable) { iconColor(drawable) }
     val colors = MiuixTheme.colorScheme
     Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
         Column(Modifier.fillMaxWidth()
@@ -604,7 +585,7 @@ private fun rememberExtensionIcon(info: ExtensionInfo, version: String?): androi
 @Composable
 internal fun rememberExtensionGlow(info: ExtensionInfo, version: String?): Color {
     val icon = rememberExtensionIcon(info, version)
-    return remember(icon) { glowColor(icon) }
+    return remember(icon) { iconColor(icon) }
 }
 /** A titled group of an extension's page. */
 @Composable

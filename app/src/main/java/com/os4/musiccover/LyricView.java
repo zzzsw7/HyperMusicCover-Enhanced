@@ -429,6 +429,30 @@ final class LyricView extends View {
     private float bandTop, bandBottom;
     private final float[] bandBounds = new float[2];
     private boolean bandOk;
+
+    /**
+     * The MIX Flip outer screen's copy of the page (FlipCover). The lines, the style and the timing
+     * are the lock screen's; where the band is and how far the page shows are the outer card's,
+     * and nothing of the inner keyguard - its clock, swipe, pad, doze or island - is followed.
+     */
+    interface Outer {
+        /** The band's top and bottom in this view's pixels; false while there is none. */
+        boolean band(float[] out);
+        /** How far the page should show, 0..1. */
+        float show();
+    }
+
+    Outer outer;
+
+    /** The outer screen's page has its own size (MIX Flip settings): the inner one filled its card's column. */
+    private LyricStyle displayStyle() {
+        return outer != null ? LockLyrics.sStyle.sized(Main.sFlipLyricSp) : LockLyrics.displayStyle();
+    }
+
+    /** The view is wanted where it is: the lock screen's page while cover mode wants it, the outer one always. */
+    private boolean attachedWanted() {
+        return outer != null || LockLyrics.wantsAttached();
+    }
     /**
      * The centring correction in force this frame, and the one the geometry is asking for, both
      * off the uncentred anchor and both in this view's pixels. Equal at rest; they differ only
@@ -524,7 +548,7 @@ final class LyricView extends View {
         romaPaint.setColor(0xFFFFFFFF);
         onlineTransPaint.setColor(0xFFFFFFFF);
         bgPaint.setColor(0xFFFFFFFF);
-        applyPaintStyle(LockLyrics.displayStyle());
+        applyPaintStyle(displayStyle());
         // No frame rate is asked for here. The keyguard window renders at 60Hz on this 120Hz
         // panel unless the screen is touched, and neither setRequestedFrameRate on this view nor
         // a 120Hz vote on the window's own layer moved HyperOS off that (SurfaceFlinger dumps,
@@ -632,11 +656,14 @@ final class LyricView extends View {
         float dt = lastStep == 0L ? 0f : Math.min(0.05f, (now - lastStep) / 1000f);
         lastStep = now;
 
-        boolean changed = followAodDim();
-        changed |= followHostAlpha();
-        changed |= followBouncer(dt);
-        // Before the band below, which reads this view's scale.
-        changed |= followSwipeZoom();
+        boolean changed = false;
+        if (outer == null) {
+            changed = followAodDim();
+            changed |= followHostAlpha();
+            changed |= followBouncer(dt);
+            // Before the band below, which reads this view's scale.
+            changed |= followSwipeZoom();
+        }
         int why = 0;
         // The AOD's still mode: every frame here is one the display was let up for, and the next
         // is a line away, so nothing eases - each value is put where it is heading. See
@@ -649,7 +676,7 @@ final class LyricView extends View {
         // reading unlocked: that reading lags the start of the OEM's exit animation, and the lag
         // is the residue. As a child of the keyguard the lock screen takes the view with it.
         boolean gone = LyricWindow.owns(this) && LockLyrics.lockScreenGone();
-        pageWanted = LockLyrics.wantsWindow();
+        pageWanted = outer != null ? outer.show() > 0f : LockLyrics.wantsWindow();
         float dtTo = still || gone ? Float.POSITIVE_INFINITY : dt;
         // The outgoing page keeps the view until it has faded; only then is the next laid out.
         boolean swapping = pageSwapping() && show > 0.02f && !still && !gone;
@@ -675,8 +702,8 @@ final class LyricView extends View {
                 || LockLyrics.sAlign != builtAlign
                 // The face's slots are in the layout too: switching the companion moves them.
                 || LockLyrics.kaomojiInterludes() != builtFaces
-                || !LockLyrics.displayStyle().sameLayout(layoutStyle))
-                && (LockLyrics.wantsAttached() || show == 0f)
+                || !displayStyle().sameLayout(layoutStyle))
+                && (attachedWanted() || show == 0f)
                 && !(swapping && pageFade > 0f)) {
             if (layOut()) {
                 changed = true;
@@ -689,7 +716,7 @@ final class LyricView extends View {
         }
         // Leaving, the band is frozen where it was: following the clock as it grows would drag
         // the fading lines up through it.
-        if (LockLyrics.wantsShown() && updateBand()) {
+        if ((outer != null || LockLyrics.wantsShown()) && updateBand()) {
             changed = true;
             why |= 2;
         }
@@ -737,7 +764,7 @@ final class LyricView extends View {
             why |= 4;
         }
         trace(now, gone);
-        if (show == 0f && showTo == 0f && !LockLyrics.wantsAttached()) {
+        if (show == 0f && showTo == 0f && !attachedWanted()) {
             // Faded out with nothing to come back for: leave the keyguard's tree or take the
             // window down, and let the frozen lines and their pictures go if the switch emptied
             // them. wantsAttached() and not
@@ -985,7 +1012,7 @@ final class LyricView extends View {
         if (duetLyrics.animate(dt, still, anchorY(), base, scroll, height, bandTop, bandBottom,
                 GAP_DP * density)) why |= 256;
         if (!still && (wordsLive() || dotsLive())) why |= 256;
-        LockLyrics.setGlowing(glowSoon());
+        if (outer == null) LockLyrics.setGlowing(glowSoon());
         noteWhy(why);
         return changed || (why & 256) != 0;
     }
@@ -1080,6 +1107,7 @@ final class LyricView extends View {
      * wherever the OEM fades the clock - the bouncer, the shade over the lock screen).
      */
     private float showTarget() {
+        if (outer != null) return bandOk && !lines.isEmpty() ? clamp01(outer.show()) : 0f;
         if (!LockLyrics.wantsShown() || LockLyrics.underList() || !bandOk
                 || (lines.isEmpty() && !LockLyrics.hasBpmCompanion()
                 && !LockLyrics.bpmSearchingLyrics() && !pageSwapping())) return 0f;
@@ -1370,6 +1398,8 @@ final class LyricView extends View {
      * @return whether anything changed
      */
     private boolean turnPop(long now, float showTo, boolean cut) {
+        // The island's pop points are the lock screen page's; the outer copy only fades.
+        if (outer != null) return false;
         if (cut) {
             // Unlocked, or the AOD's still frames: nothing animates there, the page is simply cut.
             if (popMode == POP_NONE) return false;
@@ -1737,7 +1767,7 @@ final class LyricView extends View {
         final int width = getWidth();
         final int transOn = LockLyrics.below();
         final int alignOn = LockLyrics.sAlign;
-        final LyricStyle style = LockLyrics.displayStyle();
+        final LyricStyle style = displayStyle();
         final List<LyricLine> ls = LockLyrics.lines();
         if (!ls.isEmpty() && v == wantVersion && width == wantWidth && transOn == wantTrans
                 && alignOn == wantAlign && style.sameLayout(wantStyle)) return false;
@@ -1791,8 +1821,8 @@ final class LyricView extends View {
                         if (v != LockLyrics.version() || width != getWidth()
                                 || transOn != LockLyrics.below()
                                 || alignOn != LockLyrics.sAlign
-                                || !style.sameLayout(LockLyrics.displayStyle())
-                                || !LockLyrics.wantsAttached()) {
+                                || !style.sameLayout(displayStyle())
+                                || !attachedWanted()) {
                             return;
                         }
                         apply(b);
@@ -2082,6 +2112,17 @@ final class LyricView extends View {
         // show animation starts; otherwise showTarget() and this early return deadlock at zero.
         if (lines.isEmpty() && show == 0f && !LockLyrics.hasBpmCompanion()
                 && !LockLyrics.bpmSearchingLyrics()) return false;
+        if (outer != null) {
+            boolean ok = outer.band(bandBounds) && bandBounds[1] - bandBounds[0] >= MIN_BAND_ROWS * textPx - 0.01f;
+            boolean changed = ok != bandOk
+                    || Math.abs(bandBounds[0] - bandTop) >= 0.5f || Math.abs(bandBounds[1] - bandBottom) >= 0.5f;
+            bandOk = ok;
+            if (ok) {
+                bandTop = bandBounds[0];
+                bandBottom = bandBounds[1];
+            }
+            return changed;
+        }
         // Both edges as drawn, in this view's unzoomed frame: a swipe zooms the clock's and the
         // card's containers and not this layer. See ClockCollapse.contentBottomFor.
         float clock = ClockCollapse.contentBottomFor(this);

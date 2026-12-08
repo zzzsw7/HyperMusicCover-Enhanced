@@ -45,12 +45,12 @@ They offer you experiences that the original module would struggle to provide—
 | --- | --- |
 | <img src="docs/images/extensions/hypercanvas.png" alt="" width="24" height="24" align="center" /> **[HyperCanvas](https://github.com/Lewewe/HyperCanvas)** | Spotify Canvas on your lock screen |
 | <img src="docs/images/extensions/hyperimmersive.png" alt="" width="24" height="24" align="center" /> **[HyperImmersive](https://github.com/Lewewe/HyperImmersive)** *(alpha)* | A Stand By-style screen lets you see the music you're playing, and widgets while you're charging and have your phone lying horizontally |
-| <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(alpha)* | Xiaomi 17 Pro series rear screen: A major redesign of the rear-screen music player, delivering the best features developers could hope for, with lyrics and a visualizer powered by HMC-E |
+| <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(beta)* | Xiaomi 17 Pro and 18 Pro series rear screen: A major redesign of the rear-screen music player, delivering the best features developers could hope for, with lyrics and a visualizer powered by HMC-E |
 | <img src="docs/images/extensions/hyperocean.png" alt="" width="24" height="24" align="center" /> **HyperOcean** *(coming soon)* | An OriginOS-style lock screen allows you to experience OriginOS directly on HyperOS in a smooth and consistent way |
 
 ## Install
 
-**Requires:** rooted HyperOS 4 (Android 16+) with LSPosed (modern Xposed API)
+**Requires:** rooted HyperOS 4 (Android 15+) with LSPosed (modern Xposed API)
 
 1. Download the APK from [Releases](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases) and install it.
 2. Enable the module in LSPosed with its recommended scopes, then restart the scopes.
@@ -82,3 +82,18 @@ You'll need Android SDK 37, sign the app and extensions with the same key (`keys
 - [Material Design Icons](https://github.com/google/material-design-icons): the music note in the lyrics button's icon (Apache-2.0)
 
 Support development: [Ko-fi](https://ko-fi.com/yzc26623) (international) · [Afdian](https://afdian.com/a/yzc26623) (mainland China) · License: [AGPL-3.0](LICENSE)
+
+## Downloads
+
+![APK downloads for HMC-E and its extensions](docs/images/downloads.svg)
+
+Updated daily from GitHub Releases, including beta and alpha APKs. Counts downloads, not unique users; deleted assets and downloads from other sites are not included.
+
+## Star history
+
+<a href="https://star-history.com/#Lewewe/HyperMusicCover-Enhanced&Lewewe/HyperCanvas&Lewewe/HyperImmersive&Lewewe/HyperRear&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Lewewe/HyperMusicCover-Enhanced,Lewewe/HyperCanvas,Lewewe/HyperImmersive,Lewewe/HyperRear&type=Date&theme=dark" />
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=Lewewe/HyperMusicCover-Enhanced,Lewewe/HyperCanvas,Lewewe/HyperImmersive,Lewewe/HyperRear&type=Date" />
+  </picture>
+</a>

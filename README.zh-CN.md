@@ -45,12 +45,12 @@
 | --- | --- |
 | <img src="docs/images/extensions/hypercanvas.png" alt="" width="24" height="24" align="center" /> **[HyperCanvas](https://github.com/Lewewe/HyperCanvas)** | Spotify 锁屏动态背景 |
 | <img src="docs/images/extensions/hyperimmersive.png" alt="" width="24" height="24" align="center" /> **[HyperImmersive](https://github.com/Lewewe/HyperImmersive)** *(Alpha)* | StandBy 风格的待机界面：手机横放充电时，可以看到正在播放的音乐和小组件 |
-| <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(Alpha)* | 小米 17 Pro 系列背屏：全面重新设计背屏音乐播放器，由 HMC-E 提供歌词和频谱 |
+| <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(Beta)* | 小米 17 Pro 系列与 18 Pro 系列背屏：全面重新设计背屏音乐播放器，由 HMC-E 提供歌词和频谱 |
 | <img src="docs/images/extensions/hyperocean.png" alt="" width="24" height="24" align="center" /> **HyperOcean** *(即将推出)* | OriginOS 风格锁屏，在 HyperOS 上流畅、一致地体验 OriginOS |
 
 ## 安装
 
-**要求：** 已 Root 的 HyperOS 4（Android 16+），以及支持现代 Xposed API 的 LSPosed。
+**要求：** 已 Root 的 HyperOS 4（Android 15+），以及支持现代 Xposed API 的 LSPosed。
 
 1. 从 [Releases](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases) 下载并安装 APK。
 2. 在 LSPosed 中启用模块并勾选推荐作用域，然后重启作用域。
@@ -82,3 +82,18 @@ cd HyperMusicCover-Enhanced
 - [Material Design Icons](https://github.com/google/material-design-icons)：歌词按钮图标中的音符（Apache-2.0）
 
 支持开发：[Ko-fi](https://ko-fi.com/yzc26623)（国际）· [爱发电](https://afdian.com/a/yzc26623)（中国大陆）· 许可证：[AGPL-3.0](LICENSE)
+
+## 下载量
+
+![HMC-E 及扩展的 APK 下载量](docs/images/downloads.svg)
+
+每天从 GitHub Releases 更新，包含 Beta 和 Alpha 版 APK。统计的是下载次数，并非独立用户数；不包含已删除的文件及其他平台的下载量。
+
+## Star 趋势
+
+<a href="https://star-history.com/#Lewewe/HyperMusicCover-Enhanced&Lewewe/HyperCanvas&Lewewe/HyperImmersive&Lewewe/HyperRear&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Lewewe/HyperMusicCover-Enhanced,Lewewe/HyperCanvas,Lewewe/HyperImmersive,Lewewe/HyperRear&type=Date&theme=dark" />
+    <img alt="Star 趋势" src="https://api.star-history.com/svg?repos=Lewewe/HyperMusicCover-Enhanced,Lewewe/HyperCanvas,Lewewe/HyperImmersive,Lewewe/HyperRear&type=Date" />
+  </picture>
+</a>

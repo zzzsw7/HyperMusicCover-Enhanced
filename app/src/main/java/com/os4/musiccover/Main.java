@@ -438,6 +438,26 @@ public class Main extends XposedModule {
     static volatile boolean sClockBesideDate;
     /** The MIX Flip's outer screen: its clock beside the date, the status after it, the face icon at the left. */
     static volatile boolean sFlipStatus = true, sFlipFaceLeft = true, sFlipHingeArt;
+    /** The outer screen's lyric size in sp; 20 is the half-folded page's 0.8 of the default 25. */
+    static final float FLIP_LYRIC_SP = 20f, FLIP_LYRIC_MIN = 12f, FLIP_LYRIC_MAX = 32f;
+    static volatile float sFlipLyricSp = FLIP_LYRIC_SP;
+    /** The outer screen kept on at the back while open (RearScreen): off unless asked for. */
+    static volatile boolean sFlipRear;
+    /** Seconds of no touch before it goes dark. */
+    static final float FLIP_REAR_SEC = 15f, FLIP_REAR_MIN = 5f, FLIP_REAR_MAX = 3600f;
+    static volatile float sFlipRearSec = FLIP_REAR_SEC;
+    static volatile float sFlipRearDark = 120f;
+    /** Its brightness, in percent of the inner screen's (the panel follows that one's backlight). */
+    static volatile float sFlipRearLevel = 100f;
+    /** Its brightness by the light at the back (BackDAC); off, the slider alone. */
+    static volatile boolean sFlipRearAuto = true;
+    static volatile boolean sFlipRearAlone = false;
+    /** The outer screen's rings round its lenses (FlipRings): the volume, and the track's progress. */
+    static volatile boolean sFlipVolRing, sFlipProgRing;
+    /**
+     * Their calibration (debug sliders), in upright outer-screen pixels: x, y and radius change for
+     * the volume ring, then the same for the progress ring.
+     */
     static volatile boolean sHidePlayerBackground;
     static volatile boolean sCoverOnTap;
 
@@ -837,7 +857,7 @@ public class Main extends XposedModule {
      * double tap can end later than ours - the margin is that difference. Not a guess to be
      * trimmed without measuring first.
      */
-    private static final long TAP_CONFIRM_MS =
+    static final long TAP_CONFIRM_MS =
             android.view.ViewConfiguration.getDoubleTapTimeout() + 60L;
     /** Armed by a tap on the cover, cancelled while it is still a candidate double tap. */
     private static Runnable sPendingTap;
@@ -1017,6 +1037,17 @@ public class Main extends XposedModule {
         Xp.attach(this);
     }
 
+    /** Only with the system scope, which the MIX Flip page asks for: the rear screen's backlight. */
+    @Override
+    public void onSystemServerStarting(SystemServerStartingParam param) {
+        Xp.attach(this);
+        String d = android.os.Build.DEVICE;
+        if ("ruyi".equals(d) || "bixi".equals(d)) {
+            RearBacklight.INSTANCE.install(param.getClassLoader());
+            FlipAllApps.INSTANCE.install(param.getClassLoader());
+        }
+    }
+
     /**
      * The modern API's equivalent of handleLoadPackage: called once the default class loader
      * exists, before the app's own components are built. The scope list narrows what we are
@@ -1077,11 +1108,13 @@ public class Main extends XposedModule {
         // The mini player hangs off the shortcut row, not the clock container.
         MiniPlayerRuntime.install(cl);
         MediaCardRuntime.install(cl);
+        FlipRings.INSTANCE.install(cl);
         IslandAudioVisualizer.install(cl);
         IslandIphoneGestures.install(cl);
         PaletteThrottle.INSTANCE.install(cl);
         // Draw lasting lock screen status beside the date, clear of the pill.
         DateStatus.INSTANCE.install(cl);
+        SubScreenRebind.INSTANCE.install(cl);
         // "Has notifications" as the clock faces are told it, less the rows nobody can see.
         NotifPresence.install(cl);
 
@@ -2149,6 +2182,15 @@ public class Main extends XposedModule {
                     + "\nflipstatus=" + (sFlipStatus ? 1 : 0)
                     + "\nflipfaceleft=" + (sFlipFaceLeft ? 1 : 0)
                     + "\nfliphingeart=" + (sFlipHingeArt ? 1 : 0)
+                    + "\nfliplyricsp=" + sFlipLyricSp
+                    + "\nfliprear=" + (sFlipRear ? 1 : 0)
+                    + "\nfliprearsec=" + sFlipRearSec
+                    + "\nflipreardark=" + sFlipRearDark
+                    + "\nfliprearlevel=" + sFlipRearLevel
+                    + "\nflipreara=" + (sFlipRearAuto ? 1 : 0)
+                    + "\nfliprearalone=" + (sFlipRearAlone ? 1 : 0)
+                    + "\nflipvolring=" + (sFlipVolRing ? 1 : 0)
+                    + "\nflipprogring=" + (sFlipProgRing ? 1 : 0)
                     + "\ncolon=" + (HyperTweaks.sForceColon ? 1 : 0)
                     + "\nseekglow=" + (HyperTweaks.sBarGlow ? 1 : 0)
                     + "\nlyrickeep=" + (LockLyrics.sKeepOn ? 1 : 0)
@@ -2292,6 +2334,15 @@ public class Main extends XposedModule {
                         else if ("flipstatus".equals(k)) sFlipStatus = "1".equals(v);
                         else if ("flipfaceleft".equals(k)) sFlipFaceLeft = "1".equals(v);
                         else if ("fliphingeart".equals(k)) sFlipHingeArt = "1".equals(v);
+                        else if ("fliplyricsp".equals(k)) sFlipLyricSp = flipLyricSp(Float.parseFloat(v));
+                        else if ("fliprear".equals(k)) sFlipRear = "1".equals(v);
+                        else if ("fliprearsec".equals(k)) sFlipRearSec = flipRearSec(Float.parseFloat(v));
+                        else if ("flipreardark".equals(k)) sFlipRearDark = flipRearSec(Float.parseFloat(v));
+                        else if ("fliprearlevel".equals(k)) sFlipRearLevel = flipRearLevel(Float.parseFloat(v));
+                        else if ("flipreara".equals(k)) sFlipRearAuto = "1".equals(v);
+                        else if ("fliprearalone".equals(k)) sFlipRearAlone = "1".equals(v);
+                        else if ("flipvolring".equals(k)) sFlipVolRing = "1".equals(v);
+                        else if ("flipprogring".equals(k)) sFlipProgRing = "1".equals(v);
                         // clockoff, glass and spring are not read: the clock's offset, the glass
                         // clock's end and the transition's spring are all fixed. Each is still
                         // reachable from its own op, for the session.
@@ -2413,6 +2464,7 @@ public class Main extends XposedModule {
         }
         // Always follow the card, whatever the file said.
         setAuto(true);
+        RearScreen.INSTANCE.sync();
     }
 
     private static synchronized void registerReceiver(Context ctx) {
@@ -2421,6 +2473,8 @@ public class Main extends XposedModule {
         }
         sReceiverRegistered = true;
         sAppCtx = ctx;
+        // Off until switched on; it reads the switch itself once the posture is known.
+        RearScreen.INSTANCE.start(ctx);
         // Before the first send: the wallpaper process answers with it (ProbeGuard).
         ProbeGuard.mint();
 
@@ -3235,9 +3289,41 @@ public class Main extends XposedModule {
                         if ("status".equals(what)) sFlipStatus = on;
                         else if ("faceleft".equals(what)) sFlipFaceLeft = on;
                         else if ("hingeart".equals(what)) sFlipHingeArt = on;
+                        else if ("rear".equals(what)) sFlipRear = on;
+                        else if ("rearauto".equals(what)) sFlipRearAuto = on;
+                        else if ("rearalone".equals(what)) sFlipRearAlone = on;
+                        else if ("volring".equals(what)) sFlipVolRing = on;
+                        else if ("progring".equals(what)) sFlipProgRing = on;
+                        else if ("allapps".equals(what)) {
+                            // For system_server (FlipAllApps): Settings.Global, which SystemUI may write.
+                            try {
+                                android.provider.Settings.Global.putInt((sAppCtx != null ? sAppCtx : c)
+                                        .getContentResolver(), FlipAllApps.KEY, on ? 1 : 0);
+                            } catch (Throwable t) {
+                                Xp.log(TAG + "flip all apps not stored: " + t);
+                            }
+                        }
                         saveState();
+                        RearScreen.INSTANCE.levelChanged();
+                        RearScreen.INSTANCE.sync();
                         TinyTemplate.sync();
                         CoverCardLayer.refresh();
+                    } else if ("fliprearsec".equals(op)) {
+                        sFlipRearSec = flipRearSec(i.getFloatExtra("sec", FLIP_REAR_SEC));
+                        saveState();
+                    } else if ("flipreardark".equals(op)) {
+                        sFlipRearDark = flipRearSec(i.getFloatExtra("sec", 120f));
+                        saveState();
+                    } else if ("fliprearlevel".equals(op)) {
+                        sFlipRearLevel = flipRearLevel(i.getFloatExtra("level", 100f));
+                        saveState();
+                        RearScreen.INSTANCE.levelChanged();
+                    } else if ("rear".equals(op)) {
+                        if (i.hasExtra("dark")) RearScreen.INSTANCE.poke(i.getBooleanExtra("dark", false));
+                        setResultData(RearScreen.INSTANCE.describe());
+                    } else if ("fliplyricsize".equals(op)) {
+                        sFlipLyricSp = flipLyricSp(i.getFloatExtra("sp", FLIP_LYRIC_SP));
+                        saveState();
                     } else if ("clockbesidedate".equals(op)) {
                         sClockBesideDate = i.getBooleanExtra("on", false);
                         saveState();
@@ -3364,6 +3450,16 @@ public class Main extends XposedModule {
                         out.putBoolean("flipstatus", sFlipStatus);
                         out.putBoolean("flipfaceleft", sFlipFaceLeft);
                         out.putBoolean("fliphingeart", sFlipHingeArt);
+                        out.putFloat("fliplyricsp", sFlipLyricSp);
+                        out.putBoolean("fliprear", sFlipRear);
+                        out.putFloat("fliprearsec", sFlipRearSec);
+                        out.putFloat("flipreardark", sFlipRearDark);
+                        out.putFloat("fliprearlevel", sFlipRearLevel);
+                        out.putBoolean("flipreara", sFlipRearAuto);
+                        out.putBoolean("fliprearalone", sFlipRearAlone);
+        out.putBoolean("flipvolring", sFlipVolRing);
+        out.putBoolean("flipprogring", sFlipProgRing);
+                        out.putFloat("fliprearnow", RearScreen.INSTANCE.getPercent());
                         out.putFloat("glass", sGlassEnd);
                         out.putFloat("spring", sClockResponse);
                         out.putBoolean("card", sCardShowing);
@@ -11268,6 +11364,31 @@ public class Main extends XposedModule {
         return keyguardShowing();
     }
 
+    private static java.lang.reflect.Method sFlipTinyScreen;
+    private static boolean sFlipTinyScreenLooked;
+
+    /**
+     * The MIX Flip's outer screen (MiuiConfigs.isFlipTinyScreen). The capsule stays off it: the
+     * outer lock screen keeps its own list (NextFlip, shelved on archive/nextflip-outer).
+     */
+    static boolean flipOuterScreen(Context context) {
+        if (!sFlipTinyScreenLooked) {
+            sFlipTinyScreenLooked = true;
+            try {
+                sFlipTinyScreen = context.getClassLoader().loadClass("com.miui.utils.configs.MiuiConfigs")
+                        .getMethod("isFlipTinyScreen", Context.class);
+            } catch (Throwable ignored) {
+                // Not a MIX Flip build: no outer screen.
+            }
+        }
+        if (sFlipTinyScreen == null) return false;
+        try {
+            return (Boolean) sFlipTinyScreen.invoke(null, context);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /**
      * The KeyguardManager's answer. The two keyguard answers disagree: {@link #onKeyguardNow} is
      * the clock container being shown, and the comment above {@link #keyguardShowing} records that
@@ -11548,6 +11669,25 @@ public class Main extends XposedModule {
     private static boolean moved(float x, float y, float fromX, float fromY) {
         float dx = x - fromX, dy = y - fromY;
         return dx * dx + dy * dy > sTwoSlop * sTwoSlop;
+    }
+
+    private static float flipRearLevel(float l) {
+        return Float.isNaN(l) ? 100f : Math.max(1f, Math.min(l, 100f));
+    }
+
+    private static float flipRearSec(float s) {
+        // 0 is never.
+        return Float.isNaN(s) ? FLIP_REAR_SEC : s <= 0f ? 0f : Math.max(FLIP_REAR_MIN, Math.min(s, FLIP_REAR_MAX));
+    }
+
+    /** The session the card is showing, for the outer screen kept on at the back (RearScreen). */
+    static MediaController watched() {
+        return sWatched;
+    }
+
+    /** A state file and a broadcast are untrusted: a NaN or a stray size never reaches the layout. */
+    private static float flipLyricSp(float sp) {
+        return Float.isNaN(sp) ? FLIP_LYRIC_SP : Math.max(FLIP_LYRIC_MIN, Math.min(sp, FLIP_LYRIC_MAX));
     }
 
     static void refreshLyricsButton() {
