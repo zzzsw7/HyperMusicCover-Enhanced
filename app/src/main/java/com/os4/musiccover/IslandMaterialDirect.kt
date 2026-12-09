@@ -164,7 +164,10 @@ internal object IslandMaterialDirect {
             Xp.log("MCMini: sfg " + note)
         }
         if (!snapshot.available || !snapshot.softGlassEnabled) return false
-        val doze = if (MiniPlayerScene.aodActive) 1f else 0f
+        // AOD 里是 1；退出 AOD 后由 MiniPlayerRuntime 用一个 300ms 的插值把它退回 0，
+        // 让岛的亮度跟系统通知条的 dim 渐变同一条曲线，而不是一步跳到清醒参数。
+        val doze = if (MiniPlayerScene.aodActive) 1f
+        else MiniPlayerRuntime.aodWakeFraction.coerceIn(0f, 1f)
         val tuned = client.tuneGlassParams(
             null,
             HyperLightSoftGlassClient.Scene.LOCKSCREEN,

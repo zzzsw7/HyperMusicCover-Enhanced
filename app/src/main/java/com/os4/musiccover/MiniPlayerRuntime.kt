@@ -717,6 +717,10 @@ object MiniPlayerRuntime {
     private var aodDimLook: Pair<IntArray, FloatArray?>? = null
     private var aodDimDepth = -1f
 
+    /** 1 = AOD 的暗参数，0 = 清醒参数；退出 AOD 后由 [wakeGlassFade] 在几百毫秒里退回 0。 */
+    @Volatile var aodWakeFraction = 0f
+    private var wakeGlassFade: android.animation.ValueAnimator? = null
+
     /**
      * A frame with the background blur off put the AOD's own flat item background on a view:
      * nothing eases that back, so the wake has to dress it again however deep the run ended.
@@ -915,14 +919,38 @@ object MiniPlayerRuntime {
      */
     fun aodEnded() {
         dimNote("aod ended, ${if (aodDimArgs == null) "not dim" else "dim"}")
-        if (aodDimArgs == null) return
-        aodDimHandler.removeCallbacks(aodDimSettle)
-        // 不等 settle 的那几百毫秒：先把 dim 停掉，再用 HyperLight 的参数把玻璃写回来。
-        // 不先清 aodDimArgs，material() 里会顺手又把 AOD 的暗参数盖上去。
-        aodDimArgs = null
-        aodDimLook = null
-        aodDimFlat = false
+        if (aodDimArgs != null) {
+            aodDimHandler.removeCallbacks(aodDimSettle)
+            // 不等 settle 的那几百毫秒：先把 dim 停掉，再用 HyperLight 的参数把玻璃写回来。
+            // 不先清 aodDimArgs，material() 里会顺手又把 AOD 的暗参数盖上去。
+            aodDimArgs = null
+            aodDimLook = null
+            aodDimFlat = false
+        }
         val cl = loader ?: return
+        // 与系统通知条的 dim 同一条曲线：300ms 里把 doze 从 1 插值到 0，每帧重穿一次。
+        wakeGlassFade?.cancel()
+        aodWakeFraction = 1f
+        val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
+        fade.duration = 300L
+        fade.interpolator = android.view.animation.DecelerateInterpolator()
+        fade.addUpdateListener { a ->
+            aodWakeFraction = (a.animatedValue as Float).coerceIn(0f, 1f)
+            for (view in dressedViews.toList()) {
+                if (view.isAttachedToWindow) runCatching { material(view, cl) }
+            }
+        }
+        fade.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                aodWakeFraction = 0f
+                for (view in dressedViews.toList()) {
+                    if (view.isAttachedToWindow) runCatching { material(view, cl) }
+                }
+                wakeGlassFade = null
+            }
+        })
+        wakeGlassFade = fade
+        fade.start()
         for (view in dressedViews.toList()) {
             if (view.isAttachedToWindow) {
                 runCatching { material(view, cl) }
