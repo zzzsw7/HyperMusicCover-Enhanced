@@ -5,8 +5,6 @@ import android.content.Context
 import android.view.View
 import android.widget.ImageView
 
-import com.os4.musiccover.hl.HyperLightSoftGlassClient
-
 /**
  * Dress a pill or a shortcut disc straight from SystemUI's own notification-row material.
  *
@@ -35,10 +33,6 @@ internal object IslandMaterialDirect {
     /** True when the element now wears the direct material; false to fall back to the recipe. */
     fun dress(view: ImageView, classLoader: ClassLoader, shadeGlass: Boolean, effect: String?): Boolean =
         runCatching {
-            // HyperLight 的官方柔光玻璃 API：参数（含用户滑杆/预设/场景亮度/doze 插值）由 HL 给，
-            // 打过 0x484C5347 标记后它也不会再改写这个 View。拿不到快照（没装 HL、关着柔光、
-            // 协议不认）就走下面的直读资源那条，行为与之前一致。
-            if (shadeGlass && applySoftGlassApi(view)) return@runCatching true
             val ctx = view.context
             val res = ctx.resources
             // The element only tints and shapes a blur that an ancestor provides. Without this
@@ -114,83 +108,6 @@ internal object IslandMaterialDirect {
             }
             true
         }.getOrDefault(false)
-
-    // ---- HyperLight SFG API ----
-
-    @Volatile private var sfgClient: HyperLightSoftGlassClient? = null
-    @Volatile private var sfgStarted = false
-    @Volatile private var sfgLastFetch = 0L
-    @Volatile private var sfgNote = ""
-    @Volatile private var sfgLastApplied = 0L
-
-    private fun sfgClient(context: Context): HyperLightSoftGlassClient? {
-        if (sfgStarted) return sfgClient
-        synchronized(this) {
-            if (sfgStarted) return sfgClient
-            sfgStarted = true
-            sfgClient = runCatching {
-                HyperLightSoftGlassClient(
-                    context.applicationContext,
-                    BuildConfig.APPLICATION_ID,
-                    "HyperMusicCover-Enhanced",
-                    BuildConfig.VERSION_NAME,
-                ) {
-                    // 用户在 HyperLight 里拖了滑杆/换了预设：整套重新穿一次。
-                    runCatching { MiniPlayerRuntime.refresh() }
-                }.also { it.start() }
-            }.getOrNull()
-        }
-        return sfgClient
-    }
-
-    /** True when HyperLight's own parameters were applied; false to fall back to the resources. */
-    private fun applySoftGlassApi(view: ImageView): Boolean = runCatching {
-        val client = sfgClient(view.context) ?: return false
-        var snap: HyperLightSoftGlassClient.Snapshot? = client.getSnapshot()
-        if (snap == null || !snap.available) {
-            // 第一次用、或 HyperLight 的 :api 进程还没回快照（重启 SystemUI 后就是这样）：
-            // 同步要一次，限频 1s —— 否则一直拿着空快照，锁屏亮屏后就回落成默认材质了。
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - sfgLastFetch >= 1000L) {
-                sfgLastFetch = now
-                snap = runCatching { client.refreshNow() }.getOrNull() ?: snap
-            }
-        }
-        val snapshot = snap ?: return false
-        val note = "available=" + snapshot.available + " enabled=" + snapshot.softGlassEnabled +
-                " blur=" + snapshot.glassBlurPercent + " rev=" + snapshot.revision
-        if (sfgNote != note) {
-            sfgNote = note
-            Xp.log("MCMini: sfg " + note)
-        }
-        if (!snapshot.available || !snapshot.softGlassEnabled) return false
-        // AOD 里是 1；退出 AOD 后由 MiniPlayerRuntime 用一个 300ms 的插值把它退回 0，
-        // 让岛的亮度跟系统通知条的 dim 渐变同一条曲线，而不是一步跳到清醒参数。
-        // 只有"还在 AOD（屏幕没亮）"才算 AOD；亮屏后即使 aodActive 没来得及复位，
-        // 也按唤醒插值走，免得一直停在 AOD 的暗参数上。
-        // 只用 SFG 的"材质"，明暗仍交给模块原来的 dim（AOD 的压暗、唤醒的渐亮都是它，
-        // 这是那条老路径，天生没有"恢复延迟"）：所以这里永远要清醒参数。
-        val doze = 0f
-        val tuned = client.tuneGlassParams(
-            null,
-            HyperLightSoftGlassClient.Scene.LOCKSCREEN,
-            HyperLightSoftGlassClient.Tint.NOTIFICATION,
-            doze,
-            false,
-            true,
-        )
-        val blur = client.tuneGlassBlurRadius(36, 500)
-        val background = client.tuneBackgroundBlurRadius(100)
-        // 每次都重新下发：AOD 的 dim、亮屏的恢复都会改写这个 View 的材质，而参数哈希没变，
-        // 用 shouldApplyGlass 跳过的话就会停在被改写后的样子（亮屏后"回落成默认"就是这么来的）。
-        HyperLightSoftGlassClient.applySystemGlass(view, tuned, blur[0], blur[1], background)
-        val now2 = android.os.SystemClock.uptimeMillis()
-        if (now2 - sfgLastApplied >= 2000L) {
-            sfgLastApplied = now2
-            Xp.log("MCMini: sfg applied b34=" + tuned[34] + " doze=" + doze + " " + view.width + "x" + view.height)
-        }
-        true
-    }.getOrDefault(false)
 
     /**
      * Make the element's parent the blur container the row's material expects, the way

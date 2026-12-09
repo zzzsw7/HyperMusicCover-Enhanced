@@ -16,8 +16,6 @@ internal object MiniPlayerScene {
     @Volatile private var controlCenterActive = false
     @Volatile var keyguardGoingAway = false
         private set
-    /** SystemUI 自己的 AOD 渐变量（0 清醒 .. 1 全 AOD），由 StatusBarStateController 的钩子更新。 */
-    @Volatile var systemDozeAmount = 0f
     @Volatile var aodActive = false
         private set
     @Volatile private var fullScreenAod = false
@@ -56,20 +54,8 @@ internal object MiniPlayerScene {
             if (it.firstOrNull() == true) setKeyguardGoingAway(false)
         }
         hook("com.android.systemui.statusbar.StatusBarStateControllerImpl", "setIsDozing") {
-            val dozing = it.firstOrNull() == true
-            systemDozeAmount = if (dozing) 1f else 0f
-            setAodActive(dozing)
+            setAodActive(it.firstOrNull() == true)
         }
-        // 系统自己的 AOD 渐变：唤醒时它从 1 平滑回到 0，正好拿来做玻璃参数。
-        runCatching {
-            Xp.hookAll(
-                Xp.findClass("com.android.systemui.statusbar.StatusBarStateControllerImpl", cl),
-                "setDozeAmount",
-            ) { chain ->
-                (chain.args.firstOrNull() as? Float)?.let { systemDozeAmount = it }
-                chain.proceed()
-            }
-        }.onFailure { Xp.w("MCMini: setDozeAmount hook unavailable: $it") }
         hook("com.android.keyguard.editor.KeyguardEditorHelper", "setEditorState") {
             setEditorActive(it.firstOrNull()?.toString() != "IDEL")
         }

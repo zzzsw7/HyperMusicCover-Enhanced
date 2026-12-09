@@ -24,7 +24,6 @@
         <package android:name="com.yzc26623.HyperMusicCoverEnhanced" />
         <package android:name="top.yzc26623.HMCEnhanced" />
         <package android:name="org.lsposed.manager" />
-        <package android:name="com.kiminonawa.HyperLight" />
         <package android:name="com.yzc26623.HyperCanvas" />
         <package android:name="com.yzc26623.HyperImmersive" />
         <package android:name="com.yzc26623.HyperRear" />

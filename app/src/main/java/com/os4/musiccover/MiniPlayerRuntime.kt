@@ -717,13 +717,6 @@ object MiniPlayerRuntime {
     private var aodDimLook: Pair<IntArray, FloatArray?>? = null
     private var aodDimDepth = -1f
 
-    /** 1 = AOD 的暗参数，0 = 清醒参数；退出 AOD 后由 [wakeGlassFade] 在几百毫秒里退回 0。 */
-    @Volatile var aodWakeFraction = 0f
-    /** 亮屏时刻：fraction 由它按时间算，动画即使被打断也不会卡在 1。 */
-    @Volatile private var aodWakeAt = 0L
-    private var lastScreenLit = true
-    private var wakeGlassFade: android.animation.ValueAnimator? = null
-
     /**
      * A frame with the background blur off put the AOD's own flat item background on a view:
      * nothing eases that back, so the wake has to dress it again however deep the run ended.
@@ -894,9 +887,7 @@ object MiniPlayerRuntime {
         var later = 0
         for (view in dressedViews.toList()) {
             if (view.isAttachedToWindow) {
-                // 总是重 dress：HyperLight 的 doze 参数（dozeAmount=1 的暗参数）是我们自己写进去的，
-                // 退出 AOD 时"已经回到卡片材质"的假设不成立，不重设就会一直停在 AOD 的暗色上。
-                material(view, cl)
+                if (!home) material(view, cl)
             } else {
                 // Out of its window now, dimmed while it was in: dressed again when it comes
                 // back, or it came back dark on a lit screen with nothing left to undo it.
@@ -924,53 +915,7 @@ object MiniPlayerRuntime {
         dimNote("aod ended, ${if (aodDimArgs == null) "not dim" else "dim"}")
         if (aodDimArgs == null) return
         aodDimHandler.removeCallbacks(aodDimSettle)
-        // 明暗还是模块原来那条路：dim 的渐退由它自己的帧驱动，结算后 settleAodDim 会把每个
-        // View 按（HyperLight 的）清醒参数重穿一遍。SFG 只提供材质，不参与亮度过渡。
         aodDimHandler.postDelayed(aodDimSettle, AOD_DIM_WAKE_MS)
-    }
-
-    /**
-     * 亮屏时把玻璃从 AOD 的参数渐变回清醒参数：300ms、与系统通知条的 dim 同一条曲线。
-     * 由 [aodEnded] 与 preDraw 的"屏幕刚亮"两条路触发，后者兜住 doze 状态没上报的情况。
-     */
-    /** 醒来的插值进度：300ms 内从 1 回到 0，与动画无关。 */
-    @JvmStatic fun aodWakeFractionNow(): Float {
-        val at = aodWakeAt
-        if (at == 0L) return 0f
-        val elapsed = android.os.SystemClock.uptimeMillis() - at
-        return (1f - elapsed / 300f).coerceIn(0f, 1f)
-    }
-
-    @JvmStatic fun startWakeGlassFade() {
-        val cl = loader ?: return
-        // 已经在这 300ms 的渐变里：重复触发会把起点不断重置，fraction 就永远回不到 0
-        // （日志里亮屏后一直 doze=1.0 就是这么来的）。
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - aodWakeAt < 300L) return
-        wakeGlassFade?.cancel()
-        aodWakeAt = now
-        aodWakeFraction = 1f
-        val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
-        fade.duration = 300L
-        fade.interpolator = android.view.animation.DecelerateInterpolator()
-        fade.addUpdateListener { a ->
-            aodWakeFraction = (a.animatedValue as Float).coerceIn(0f, 1f)
-            for (view in dressedViews.toList()) {
-                if (view.isAttachedToWindow) runCatching { material(view, cl) }
-            }
-        }
-        fade.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                aodWakeFraction = 0f
-                aodWakeAt = 0L
-                for (view in dressedViews.toList()) {
-                    if (view.isAttachedToWindow) runCatching { material(view, cl) }
-                }
-                wakeGlassFade = null
-            }
-        })
-        wakeGlassFade = fade
-        fade.start()
     }
 
     /** For `op mini`. */

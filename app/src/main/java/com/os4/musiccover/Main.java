@@ -11530,7 +11530,6 @@ public class Main extends XposedModule {
         sSysReadAt = now;
         // Written before the first question is asked, so a throw inside one of them leaves the
         // other's answer fresh rather than re-reading both on the next frame.
-        boolean wasInteractive = sSysInteractive;
         sSysLocked = readKeyguardLocked();
         sSysInteractive = readInteractive();
     }
