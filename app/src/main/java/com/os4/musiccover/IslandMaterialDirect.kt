@@ -119,6 +119,8 @@ internal object IslandMaterialDirect {
 
     @Volatile private var sfgClient: HyperLightSoftGlassClient? = null
     @Volatile private var sfgStarted = false
+    @Volatile private var sfgLastFetch = 0L
+    @Volatile private var sfgNote = ""
 
     private fun sfgClient(context: Context): HyperLightSoftGlassClient? {
         if (sfgStarted) return sfgClient
@@ -143,8 +145,24 @@ internal object IslandMaterialDirect {
     /** True when HyperLight's own parameters were applied; false to fall back to the resources. */
     private fun applySoftGlassApi(view: ImageView): Boolean = runCatching {
         val client = sfgClient(view.context) ?: return false
-        val snap = client.getSnapshot() ?: return false
-        if (!snap.available || !snap.softGlassEnabled) return false
+        var snap: HyperLightSoftGlassClient.Snapshot? = client.getSnapshot()
+        if (snap == null || !snap.available) {
+            // 第一次用、或 HyperLight 的 :api 进程还没回快照（重启 SystemUI 后就是这样）：
+            // 同步要一次，限频 1s —— 否则一直拿着空快照，锁屏亮屏后就回落成默认材质了。
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - sfgLastFetch >= 1000L) {
+                sfgLastFetch = now
+                snap = runCatching { client.refreshNow() }.getOrNull() ?: snap
+            }
+        }
+        val snapshot = snap ?: return false
+        val note = "available=" + snapshot.available + " enabled=" + snapshot.softGlassEnabled +
+                " blur=" + snapshot.glassBlurPercent + " rev=" + snapshot.revision
+        if (sfgNote != note) {
+            sfgNote = note
+            Xp.log("MCMini: sfg " + note)
+        }
+        if (!snapshot.available || !snapshot.softGlassEnabled) return false
         val doze = if (MiniPlayerScene.aodActive) 1f else 0f
         val tuned = client.tuneGlassParams(
             null,
