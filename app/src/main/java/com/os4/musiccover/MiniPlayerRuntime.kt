@@ -917,7 +917,27 @@ object MiniPlayerRuntime {
         dimNote("aod ended, ${if (aodDimArgs == null) "not dim" else "dim"}")
         if (aodDimArgs == null) return
         aodDimHandler.removeCallbacks(aodDimSettle)
-        aodDimHandler.postDelayed(aodDimSettle, AOD_DIM_WAKE_MS)
+        // 不等 settle 的那几百毫秒：先把 dim 停掉，再用 HyperLight 的参数把玻璃写回来。
+        // 不先清 aodDimArgs，material() 里会顺手又把 AOD 的暗参数盖上去。
+        aodDimArgs = null
+        aodDimLook = null
+        aodDimFlat = false
+        val cl = loader ?: return
+        for (view in dressedViews.toList()) {
+            if (view.isAttachedToWindow) {
+                runCatching { material(view, cl) }
+            } else {
+                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        v.removeOnAttachStateChangeListener(this)
+                        if (aodDimArgs == null) runCatching { material(v as ImageView, cl) }
+                    }
+
+                    override fun onViewDetachedFromWindow(v: View) {}
+                })
+            }
+        }
+        dimNote("settle now on wake")
     }
 
     /** For `op mini`. */
@@ -13638,7 +13658,7 @@ private const val DOZE_GONE = 0.05f
 private const val AOD_DIM_SETTLE_MS = 600L
 
 /** Awake with no colour run at all: back to the recipe after this long. */
-private const val AOD_DIM_WAKE_MS = 1500L
+private const val AOD_DIM_WAKE_MS = 300L
 
 /** A disc's frame against its diameter: room for the widest swelling and squeeze. */
 private const val DISC_FRAME = 1.6f
