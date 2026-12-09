@@ -5,6 +5,8 @@ import android.content.Context
 import android.view.View
 import android.widget.ImageView
 
+import com.os4.musiccover.hl.HyperLightSoftGlassClient
+
 /**
  * Dress a pill or a shortcut disc straight from SystemUI's own notification-row material.
  *
@@ -33,6 +35,10 @@ internal object IslandMaterialDirect {
     /** True when the element now wears the direct material; false to fall back to the recipe. */
     fun dress(view: ImageView, classLoader: ClassLoader, shadeGlass: Boolean, effect: String?): Boolean =
         runCatching {
+            // HyperLight 的官方柔光玻璃 API：参数（含用户滑杆/预设/场景亮度/doze 插值）由 HL 给，
+            // 打过 0x484C5347 标记后它也不会再改写这个 View。拿不到快照（没装 HL、关着柔光、
+            // 协议不认）就走下面的直读资源那条，行为与之前一致。
+            if (shadeGlass && applySoftGlassApi(view)) return@runCatching true
             val ctx = view.context
             val res = ctx.resources
             // The element only tints and shapes a blur that an ancestor provides. Without this
@@ -108,6 +114,56 @@ internal object IslandMaterialDirect {
             }
             true
         }.getOrDefault(false)
+
+    // ---- HyperLight SFG API ----
+
+    @Volatile private var sfgClient: HyperLightSoftGlassClient? = null
+    @Volatile private var sfgStarted = false
+
+    private fun sfgClient(context: Context): HyperLightSoftGlassClient? {
+        if (sfgStarted) return sfgClient
+        synchronized(this) {
+            if (sfgStarted) return sfgClient
+            sfgStarted = true
+            sfgClient = runCatching {
+                HyperLightSoftGlassClient(
+                    context.applicationContext,
+                    BuildConfig.APPLICATION_ID,
+                    "HyperMusicCover-Enhanced",
+                    BuildConfig.VERSION_NAME,
+                ) {
+                    // 用户在 HyperLight 里拖了滑杆/换了预设：整套重新穿一次。
+                    runCatching { MiniPlayerRuntime.refresh() }
+                }.also { it.start() }
+            }.getOrNull()
+        }
+        return sfgClient
+    }
+
+    /** True when HyperLight's own parameters were applied; false to fall back to the resources. */
+    private fun applySoftGlassApi(view: ImageView): Boolean = runCatching {
+        val client = sfgClient(view.context) ?: return false
+        val snap = client.getSnapshot() ?: return false
+        if (!snap.available || !snap.softGlassEnabled) return false
+        val doze = if (MiniPlayerScene.aodActive) 1f else 0f
+        val tuned = client.tuneGlassParams(
+            null,
+            HyperLightSoftGlassClient.Scene.LOCKSCREEN,
+            HyperLightSoftGlassClient.Tint.NOTIFICATION,
+            doze,
+            false,
+            true,
+        )
+        val blur = client.tuneGlassBlurRadius(36, 500)
+        val background = client.tuneBackgroundBlurRadius(100)
+        if (HyperLightSoftGlassClient.shouldApplyGlass(view, tuned)) {
+            HyperLightSoftGlassClient.applySystemGlass(view, tuned, blur[0], blur[1], background)
+        } else {
+            // Same parameters as last time: it is already dressed, but the mark still matters.
+            HyperLightSoftGlassClient.markExternalManaged(view)
+        }
+        true
+    }.getOrDefault(false)
 
     /**
      * Make the element's parent the blur container the row's material expects, the way
