@@ -169,7 +169,7 @@ internal object IslandMaterialDirect {
         // 只有"还在 AOD（屏幕没亮）"才算 AOD；亮屏后即使 aodActive 没来得及复位，
         // 也按唤醒插值走，免得一直停在 AOD 的暗参数上。
         val doze = if (MiniPlayerScene.aodActive && !Main.screenOn()) 1f
-        else MiniPlayerRuntime.aodWakeFraction.coerceIn(0f, 1f)
+        else MiniPlayerRuntime.aodWakeFractionNow()
         val tuned = client.tuneGlassParams(
             null,
             HyperLightSoftGlassClient.Scene.LOCKSCREEN,

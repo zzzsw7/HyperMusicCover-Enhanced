@@ -11530,8 +11530,16 @@ public class Main extends XposedModule {
         sSysReadAt = now;
         // Written before the first question is asked, so a throw inside one of them leaves the
         // other's answer fresh rather than re-reading both on the next frame.
+        boolean wasInteractive = sSysInteractive;
         sSysLocked = readKeyguardLocked();
         sSysInteractive = readInteractive();
+        if (!wasInteractive && sSysInteractive) {
+            // 屏幕刚亮：让 HyperLight 的 AOD 参数按 300ms 渐变回清醒参数（doze 回调本身不可靠）。
+            try {
+                MiniPlayerRuntime.startWakeGlassFade();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /** The next caller asks the system again. Called from the broadcasts that change the answers. */

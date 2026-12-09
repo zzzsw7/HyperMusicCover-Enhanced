@@ -719,6 +719,8 @@ object MiniPlayerRuntime {
 
     /** 1 = AOD 的暗参数，0 = 清醒参数；退出 AOD 后由 [wakeGlassFade] 在几百毫秒里退回 0。 */
     @Volatile var aodWakeFraction = 0f
+    /** 亮屏时刻：fraction 由它按时间算，动画即使被打断也不会卡在 1。 */
+    @Volatile private var aodWakeAt = 0L
     private var lastScreenLit = true
     private var wakeGlassFade: android.animation.ValueAnimator? = null
 
@@ -951,9 +953,18 @@ object MiniPlayerRuntime {
      * 亮屏时把玻璃从 AOD 的参数渐变回清醒参数：300ms、与系统通知条的 dim 同一条曲线。
      * 由 [aodEnded] 与 preDraw 的"屏幕刚亮"两条路触发，后者兜住 doze 状态没上报的情况。
      */
-    @JvmStatic internal fun startWakeGlassFade() {
+    /** 醒来的插值进度：300ms 内从 1 回到 0，与动画无关。 */
+    @JvmStatic fun aodWakeFractionNow(): Float {
+        val at = aodWakeAt
+        if (at == 0L) return 0f
+        val elapsed = android.os.SystemClock.uptimeMillis() - at
+        return (1f - elapsed / 300f).coerceIn(0f, 1f)
+    }
+
+    @JvmStatic fun startWakeGlassFade() {
         val cl = loader ?: return
         wakeGlassFade?.cancel()
+        aodWakeAt = android.os.SystemClock.uptimeMillis()
         aodWakeFraction = 1f
         val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
         fade.duration = 300L
@@ -967,6 +978,7 @@ object MiniPlayerRuntime {
         fade.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 aodWakeFraction = 0f
+                aodWakeAt = 0L
                 for (view in dressedViews.toList()) {
                     if (view.isAttachedToWindow) runCatching { material(view, cl) }
                 }
