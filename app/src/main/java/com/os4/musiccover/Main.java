@@ -3807,6 +3807,11 @@ public class Main extends XposedModule {
                     restoreAwakeArtwork();
                     sAodGrey = Float.NaN;
                     applyGlassBrightness();
+                    // 屏幕一亮的广播最可靠：让岛的玻璃从 HyperLight 的 AOD 参数渐变回清醒参数。
+                    try {
+                        MiniPlayerRuntime.startWakeGlassFade();
+                    } catch (Throwable ignored) {
+                    }
                 } else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                     sScreenOn = false;
                     main().post(CornerCamera::reset);

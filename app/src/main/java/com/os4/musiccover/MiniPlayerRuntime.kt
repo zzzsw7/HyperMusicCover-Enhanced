@@ -963,8 +963,12 @@ object MiniPlayerRuntime {
 
     @JvmStatic fun startWakeGlassFade() {
         val cl = loader ?: return
+        // 已经在这 300ms 的渐变里：重复触发会把起点不断重置，fraction 就永远回不到 0
+        // （日志里亮屏后一直 doze=1.0 就是这么来的）。
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - aodWakeAt < 300L) return
         wakeGlassFade?.cancel()
-        aodWakeAt = android.os.SystemClock.uptimeMillis()
+        aodWakeAt = now
         aodWakeFraction = 1f
         val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
         fade.duration = 300L
