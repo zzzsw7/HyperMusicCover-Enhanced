@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover;
 
 /**
@@ -110,13 +113,13 @@ final class LyricStyle {
     /**
      * The left edge of the text column; the column is the view's width less twice this.
      *
-     * The column is as wide as the screen's short side and centred, with sideDp inside it. On a
-     * phone upright that is the whole width and nothing changes; on a tablet held sideways the
-     * lines used to run from the left edge across the whole screen.
+     * The column is columnPx wide and centred, with sideDp inside it. On a phone that is the
+     * short side: upright it is the whole width and nothing changes. On a tablet it is the media
+     * card's width plus a phone's card inset - see LyricView.column.
      */
-    float sidePx(int viewWidth, int shortSidePx, float density, float textPx) {
+    float sidePx(int viewWidth, int columnPx, float density, float textPx) {
         if (viewWidth <= 0 || density <= 0f) return 0f;
-        float column = shortSidePx > 0 ? Math.min(viewWidth, shortSidePx) : viewWidth;
+        float column = columnPx > 0 ? Math.min(viewWidth, columnPx) : viewWidth;
         float minTextWidth = Math.min(column, Math.max(120f * density, 4f * textPx));
         float margin = Math.min(sideDp * density, Math.max(0f, (column - minTextWidth) / 2f));
         return (viewWidth - column) / 2f + margin;

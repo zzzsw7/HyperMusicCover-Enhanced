@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover;
 
 import android.content.Context;
@@ -635,6 +638,13 @@ final class CoverCardLayer extends View implements Choreographer.FrameCallback {
         return p == null || p.art.isRecycled() ? null : p.art;
     }
 
+    /** The square's art, only while it is still the playing track's. */
+    static Bitmap currentArtOfTrack(String trackKey) {
+        CoverCardLayer v = sView;
+        Prepared p = v == null ? null : v.current;
+        return p == null || !Main.sameTrack(p.trackKey, trackKey) ? null : currentArt();
+    }
+
     /** Whether a point on screen falls on the square as it was last drawn, shown and lit. */
     static boolean artworkAt(float x, float y) {
         CoverCardLayer v = sView;
@@ -824,6 +834,12 @@ final class CoverCardLayer extends View implements Choreographer.FrameCallback {
         float density = getResources().getDisplayMetrics().density;
         CoverCardStyle.Rect normal = style.place(getWidth(), getHeight(), density,
                 clock - loc[1], media - loc[1], shownAspect());
+        // Side lyrics: the square rides the spring to the middle of the left half. Cover mode, the
+        // lyrics and the orientation can each change without a lyrics refresh (back from the pill,
+        // the cover sat big in the middle with the lyrics over it), so the spring is re-aimed here.
+        if (SplitLyrics.split() != SplitLyrics.splitTarget()) post(SplitLyrics::sync);
+        float split = SplitLyrics.shift(this);
+        if (normal != null && split != 0f) normal = new CoverCardStyle.Rect(normal.x - split, normal.y, normal.side);
         return fitFold(this, normal, clock - loc[1], shownAspect(), fold.value);
     }
 
@@ -944,6 +960,8 @@ final class CoverCardLayer extends View implements Choreographer.FrameCallback {
             return false;
         }
         float k = Math.min(1f, dt * 3f / response);
+        // The side-lyrics spring is the motion itself; easing after it would only drag it.
+        if (SplitLyrics.moving()) drawX = goal.x;
         drawX += (goal.x - drawX) * k;
         drawY += (goal.y - drawY) * k;
         drawSide += (goal.side - drawSide) * k;

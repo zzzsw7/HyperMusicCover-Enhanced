@@ -62,6 +62,9 @@
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.HyperMusicCover">
+        <property
+            android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED"
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"
@@ -164,6 +167,11 @@
             android:name=".FlipActivity"
             android:exported="false"
             android:label="@string/flip_title"
+            android:theme="@style/Theme.HyperMusicCover" />
+        <activity
+            android:name=".TabletActivity"
+            android:exported="false"
+            android:label="@string/tablet_title"
             android:theme="@style/Theme.HyperMusicCover" />
         <activity
             android:name=".TweaksActivity"

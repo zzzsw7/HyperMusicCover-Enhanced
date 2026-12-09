@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover
 
 import android.content.Context
@@ -14,6 +16,7 @@ import kotlinx.coroutines.withContext
  * phones), so the module log is read from there, previous boot first. Only lines from our own
  * packages are kept: other modules' lines in the same file can carry the user's private data.
  * The crash buffer is taken whole, since a SystemUI or app crash is what most reports need.
+ * The saved settings go in too, with API keys hidden, so a report says which features were on.
  */
 object LogExport {
     /**
@@ -24,10 +27,50 @@ object LogExport {
 
     private val SCRIPT = """
         echo "== device"
-        getprop ro.product.model; getprop ro.mi.os.version.incremental; getprop ro.build.version.incremental
+        for k in ro.product.marketname ro.product.model ro.product.device ro.mi.os.version.incremental \
+          ro.build.version.incremental ro.build.version.release ro.build.version.sdk ro.build.characteristics \
+          ro.build.fingerprint persist.sys.locale ro.product.locale; do
+          echo "${'$'}k=${'$'}(getprop ${'$'}k)"
+        done
+        wm size; wm density
+        echo "uptime=${'$'}(uptime)"
+        for f in /data/adb/modules/*/module.prop; do
+          grep -q -i lsposed "${'$'}f" && echo "lsposed ${'$'}(grep -m1 '^version=' "${'$'}f")"
+        done
         echo "== packages"
-        for p in com.yzc26623.HyperMusicCoverEnhanced top.yzc26623.HMCEnhanced com.yzc26623.HyperImmersive com.yzc26623.HyperCanvas com.yzc26623.HyperRear; do
+        for p in com.yzc26623.HyperMusicCoverEnhanced top.yzc26623.HMCEnhanced com.yzc26623.HyperImmersive com.yzc26623.HyperCanvas com.yzc26623.HyperRear \
+          com.android.systemui miui.systemui.plugin com.miui.miwallpaper com.miui.aod; do
           echo "${'$'}p ${'$'}(dumpsys package ${'$'}p 2>/dev/null | grep -m1 versionName)"
+        done
+        echo "== settings"
+        # Every saved setting, as SystemUI loads it at start; API keys are hidden.
+        # Through init's root: su started from this app keeps its mount namespace, where app data
+        # isolation hides every other app's data directory.
+        R=/proc/1/root
+        sed -E 's/^([A-Za-z]*key)=.*/\1=<hidden>/' ${'$'}R/data/user_de/0/com.android.systemui/files/mc_cover_state 2>/dev/null
+        echo "== extensions"
+        # Each extension's settings (keys, tokens and cities hidden) and its own trace and crash files.
+        for p in com.yzc26623.HyperImmersive com.yzc26623.HyperCanvas com.yzc26623.HyperRear top.yzc26623.HyperRearCalibrator; do
+          pm path ${'$'}p >/dev/null 2>&1 || continue
+          d=${'$'}R/data/user/0/${'$'}p
+          echo "-- ${'$'}p"
+          for f in ${'$'}d/shared_prefs/*.xml; do
+            [ -f "${'$'}f" ] || continue
+            echo "[${'$'}{f##*/}]"
+            sed -E '/name="[^"]*([Kk]ey|[Tt]oken|[Ss]ecret|[Pp]assword|city|[Ll]ocation)/{s/>[^<]*</>hidden</;s/value="[^"]*"/value="hidden"/;}' "${'$'}f"
+          done
+          for f in ${'$'}d/files/*.txt; do
+            [ -f "${'$'}f" ] && { echo "[${'$'}{f##*/}]"; tail -n 300 "${'$'}f"; }
+          done
+        done
+        echo "== app crashes"
+        # Kept across reboots, unlike the crash buffer, and with ANRs: ours and the processes we hook.
+        for f in ${'$'}(ls -t /data/system/dropbox/*app_crash* /data/system/dropbox/*app_anr* 2>/dev/null | head -n 40); do
+          case "${'$'}f" in *.gz) t="zcat";; *) t="cat";; esac
+          ${'$'}t "${'$'}f" 2>/dev/null | head -n 5 | grep -q -e yzc26623 -e com.android.systemui -e miui.systemui.plugin \
+            -e com.miui.miwallpaper -e com.miui.aod || continue
+          echo "-- ${'$'}{f##*/}"
+          ${'$'}t "${'$'}f" 2>/dev/null | head -n 150
         done
         echo "== module log"
         for f in ${'$'}(ls -tr /data/adb/lspd/log.old/modules_* /data/adb/lspd/log/modules_* 2>/dev/null); do

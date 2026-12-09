@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover.ui.screen.settings
 
 import android.app.Activity
@@ -148,12 +151,14 @@ fun SettingsPageView(
                     val languageNames = listOf(
                         stringResource(R.string.language_default),
                         stringResource(R.string.language_zh_cn),
-                        stringResource(R.string.language_en)
+                        stringResource(R.string.language_en),
+                        stringResource(R.string.language_vi)
                     )
                     val languageValues = listOf(
                         LocaleHelper.Language.SYSTEM,
                         LocaleHelper.Language.ZH_CN,
-                        LocaleHelper.Language.EN
+                        LocaleHelper.Language.EN,
+                        LocaleHelper.Language.VI
                     )
                     val savedLanguage = LocaleHelper.getSavedLanguage(context)
                     val langCurrentIndex =

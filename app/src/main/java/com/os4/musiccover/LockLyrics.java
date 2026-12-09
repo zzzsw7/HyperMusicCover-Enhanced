@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
+// Modifications Copyright (C) 2026 Leaf
+// Modifications Copyright (C) 2026 dagu
+// Modifications Copyright (C) 2026 puhboo
 package com.os4.musiccover;
 
 import android.content.Intent;
@@ -851,6 +857,7 @@ final class LockLyrics {
 
     /** The user's page choice, before temporary notification or AOD overrides. */
     static boolean userWantsCompactArtwork() {
+        if (SplitLyrics.split()) return false;
         // The player alone is a choice too: without it a notification that came in grew the
         // square back in the doze, and only on the sleeps that had one.
         return wanted() && hasLyrics() || sArtworkPage.compactWithoutLyrics(sEnabled, hasLyrics())
@@ -858,6 +865,8 @@ final class LockLyrics {
     }
 
     static boolean wantsCompactArtwork() {
+        // Side lyrics keep the big cover up beside them (SplitLyrics).
+        if (SplitLyrics.split()) return false;
         return !foldedArtwork() && (wantsAttached() || compactWithoutLyrics());
     }
 
@@ -1970,8 +1979,21 @@ final class LockLyrics {
 
     private static int sLyricsButtonState = -1;
 
+    /** The media card was measured again; on a tablet the lyric column follows its width. */
+    static void cardMoved() {
+        LyricView v = sView;
+        if (v != null && LyricView.tablet(v.getResources())) v.relayout();
+    }
+
+    /** The side-lyrics spring moved: the column rides it to the right half. */
+    static void splitMoved() {
+        LyricView v = sView;
+        if (v != null) v.setTranslationX(SplitLyrics.shift(v));
+    }
+
     /** Anything that may change whether the view should be showing. */
     static void refresh() {
+        SplitLyrics.sync();
         ClockCollapse.refreshArtworkSize();
         updateBlur();
         updateHdr();

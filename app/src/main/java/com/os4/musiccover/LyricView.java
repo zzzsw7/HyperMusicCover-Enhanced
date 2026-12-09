@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
+// Modifications Copyright (C) 2026 dagu
+// Modifications Copyright (C) 2026 puhboo
 package com.os4.musiccover;
 
 import android.content.Context;
@@ -559,10 +564,36 @@ final class LyricView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** The screen's short side, which the text column is as wide as - see LyricStyle.sidePx. */
-    private int shortSide() {
+    /**
+     * How wide the text column is - see LyricStyle.sidePx. A phone, or a tablet sideways (the
+     * maintainer wants the long lines there): the screen's short side. A tablet upright: the media
+     * card plus the inset a phone puts around it, so the lines start where the card's title does.
+     */
+    private int column(int width) {
+        // Side lyrics: the right half, the cover having the left (SplitLyrics).
+        if (SplitLyrics.splitTarget()) return width / 2;
+        int card = Main.cardWidth();
+        if (tablet(getResources()) && card > 0 && getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+            int c = Math.round(card + 2f * PHONE_CARD_INSET_DP * density);
+            if (c <= width) return c;
+        }
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         return Math.min(dm.widthPixels, dm.heightPixels);
+    }
+
+    /** The lock screen card's inset on the 17 Pro: 46px at 3.25 (its saved cardrect). */
+    private static final float PHONE_CARD_INSET_DP = 14f;
+
+    static boolean tablet(android.content.res.Resources r) {
+        return r.getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
+    /** The media card changed size (a tablet turned): lay the lines out again to follow it. */
+    void relayout() {
+        layoutWidth = -1;
+        wantWidth = -1;
+        kick();
     }
 
     private void applyPaintStyle(LyricStyle style) {
@@ -570,7 +601,7 @@ final class LyricView extends View {
         textPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, style.sizeSp,
                 getResources().getDisplayMetrics());
         wordPad = (int) Math.ceil(glowPx * 1.6f + liftPx + textPx * GLOW_SWELL);
-        sidePx = style.sidePx(getWidth(), shortSide(), density, textPx);
+        sidePx = style.sidePx(getWidth(), column(getWidth()), density, textPx);
         paint.setTextSize(textPx);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, style.weight, false));
         transPaint.setTextSize(textPx * TRANS_SP / TEXT_SP);
@@ -1773,7 +1804,7 @@ final class LyricView extends View {
                 && alignOn == wantAlign && style.sameLayout(wantStyle)) return false;
         final float buildTextPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
                 style.sizeSp, getResources().getDisplayMetrics());
-        final float buildSidePx = style.sidePx(width, shortSide(), density, buildTextPx);
+        final float buildSidePx = style.sidePx(width, column(width), density, buildTextPx);
         // Copies, including the requested typography: the current paints keep drawing the old
         // layout until the replacement is ready. A rapid slider drag cannot mix both styles.
         final TextPaint p = new TextPaint(paint);

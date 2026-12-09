@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover.ui.util
 
 import androidx.compose.foundation.layout.Box
@@ -10,6 +13,10 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -103,12 +110,14 @@ fun PageScaffold(
             } }) {
                 if (topGlow != null) SmallTopAppBar(
                     title = "",
+                    modifier = Modifier.tabletColumn(),
                     color = barColor,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { if (onBack != null) PageBackButton(onBack) },
                     actions = { actions() },
                 ) else TopAppBar(
                     title = title,
+                    modifier = Modifier.tabletColumn(),
                     color = barColor,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = { if (onBack != null) PageBackButton(onBack) },
@@ -183,11 +192,21 @@ private fun PageList(
         overscrollEffect = null,
         modifier = Modifier
             .fillMaxSize()
+            .tabletColumn()
             .pageScrollModifiers(showTopAppBar = true, topAppBarScrollBehavior = scrollBehavior),
         contentPadding = contentPadding,
         content = content,
     )
 }
+
+/**
+ * On a tablet (sw >= 600dp) a page keeps to a readable column in the middle instead of stretching
+ * its cards and lines edge to edge. Phones and the Flip are untouched.
+ */
+@Composable
+fun Modifier.tabletColumn(): Modifier =
+    if (LocalConfiguration.current.smallestScreenWidthDp < 600) this
+    else fillMaxWidth().wrapContentWidth().widthIn(max = 720.dp)
 
 /**
  * The back arrow, which was the same eight lines on three pages.

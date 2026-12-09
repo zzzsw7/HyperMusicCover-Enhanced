@@ -20,7 +20,7 @@ fun signingValue(key: String, env: String): String? =
 
 val releaseStorePath = signingValue("storeFile", "SIGNING_STORE_FILE")
 val legacyPackage = providers.gradleProperty("mcLegacy").orNull?.toBooleanStrict() ?: false
-val appVersionName = providers.gradleProperty("mcVersionName").orNull ?: "1.1.7"
+val appVersionName = providers.gradleProperty("mcVersionName").orNull ?: "1.1.8"
 val versionParts = appVersionName.substringBefore('-').split('.').map(String::toInt)
 require(versionParts.size == 3) { "mcVersionName must be a dotted triple: $appVersionName" }
 require(!legacyPackage || versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2] <= 10107) {
@@ -48,7 +48,7 @@ android {
         minSdk = 35
         targetSdk = 37
         // Build properties can override the release version for local test builds.
-        versionCode = (findProperty("mcVersionCode") as String?)?.toInt() ?: 10107000
+        versionCode = (findProperty("mcVersionCode") as String?)?.toInt() ?: 10108000
         versionName = appVersionName +
                 ((findProperty("mcVersionSuffix") as String?) ?: "")
     }
@@ -86,11 +86,10 @@ android {
         }
     }
 
-    // English is the default fallback; Simplified Chinese has an explicit locale. The
-    // libraries bring strings for dozens more locales, and resources.arsc - which has to be stored
-    // uncompressed - carries all of them.
+    // Keep only the locales supported by the app. Library translations for other locales
+    // would increase the size of the uncompressed resources.arsc file.
     androidResources {
-        localeFilters += listOf("zh", "en")
+        localeFilters += listOf("zh", "en", "vi")
     }
 
     // Library licence texts, version markers and Kotlin's reflection metadata: nothing at runtime
@@ -170,6 +169,7 @@ dependencies {
     implementation(libs.commonmark.ext.autolink)
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.androidx.webkit)
+    implementation("androidx.window:window:1.5.0")
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
+// Modifications Copyright (C) 2026 dagu
+// Modifications Copyright (C) 2026 puhboo
 package com.os4.musiccover
 
 import android.content.BroadcastReceiver
@@ -46,6 +51,9 @@ object ModuleBridge {
         val coverStyle: Int = 0,
         val hidePlayerBackground: Boolean = false,
         val coverOnTap: Boolean = false,
+        val splitLyrics: Boolean = false,
+        val tabletIslandLeft: Boolean = false,
+        val tabletHiButton: Boolean = false,
         val wallpaperDim: Int = 35,
         /**
          * The square's side as a share of the room between the clock and the media card, and
@@ -477,6 +485,15 @@ object ModuleBridge {
 
     fun setCoverOnTap(context: Context, on: Boolean) =
         send(context, "coverontap") { putExtra("on", on) }
+
+    fun setSplitLyrics(context: Context, on: Boolean) =
+        send(context, "splitlyrics") { putExtra("on", on) }
+
+    fun setTabletIslandLeft(context: Context, on: Boolean) =
+        send(context, "tabletislandleft") { putExtra("on", on) }
+
+    fun setTabletHiButton(context: Context, on: Boolean) =
+        send(context, "tablethibutton") { putExtra("on", on) }
 
     fun setCover(context: Context, on: Boolean) = send(context, "pushart") { putExtra("on", on) }
 
@@ -968,6 +985,9 @@ object ModuleBridge {
             coverStyle = b.getInt("coverstyle", 0),
             hidePlayerBackground = b.getBoolean("hideplayerbackground", false),
             coverOnTap = b.getBoolean("coverontap", false),
+            splitLyrics = b.getBoolean("splitlyrics", false),
+            tabletIslandLeft = b.getBoolean("tabletislandleft", false),
+            tabletHiButton = b.getBoolean("tablethibutton", false),
             wallpaperDim = b.getInt("wallpaperdim", 35),
             coverCardFill = b.getFloat("covercardfill", 1f),
             coverCardPos = b.getFloat("covercardpos", 0.5f),

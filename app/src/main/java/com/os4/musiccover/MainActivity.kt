@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover
 
 import android.content.Context
@@ -17,8 +20,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +40,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
@@ -55,6 +72,8 @@ import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.FloatingToolbarDefaults
 import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.VerticalDivider
+import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -111,6 +130,20 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * On a tablet the theme screen opens beside this one, so this activity never pauses and
+     * onResume never re-reads what it saved. Re-read on every write to the settings instead.
+     */
+    private var prefsEpoch by mutableStateOf(0)
+    private val prefsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> prefsEpoch++ }
+
+    override fun onDestroy() {
+        getSharedPreferences(AppSettings.PREFS_NAME, MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(prefsListener)
+        super.onDestroy()
+    }
+
+    /**
      * Deliberately not applied the moment the theme setting changes: it is a configuration
      * change, so the activity is recreated and the switch visibly jumps. Doing it once the app
      * is off screen gets the same result - the splash is right on the next launch - with nobody
@@ -130,6 +163,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val savedSettings = AppSettings.load(this)
+        getSharedPreferences(AppSettings.PREFS_NAME, MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(prefsListener)
         if (savedInstanceState == null && !SetupActivity.isDone(this)) {
             startActivity(Intent(this, SetupActivity::class.java))
         }
@@ -150,8 +185,8 @@ class MainActivity : ComponentActivity() {
             // Re-read on the way back from the theme screen, which saves its own changes while
             // this activity is stopped. Keyed on the epoch so the values follow it, and nothing
             // else does - the pager keeps its page and every other page keeps its state.
-            val settings = remember(settingsEpoch) { AppSettings.load(this@MainActivity) }
-            var themeMode by remember(settingsEpoch) {
+            val settings = remember(settingsEpoch, prefsEpoch) { AppSettings.load(this@MainActivity) }
+            var themeMode by remember(settingsEpoch, prefsEpoch) {
                 mutableStateOf(
                     try {
                         ColorSchemeMode.valueOf(settings.themeMode)
@@ -160,9 +195,9 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            var isFloatingNavbar by remember(settingsEpoch) { mutableStateOf(settings.isFloatingNavbar) }
-            var isLiquidGlass by remember(settingsEpoch) { mutableStateOf(settings.isLiquidGlass) }
-            var isBlurEnabled by remember(settingsEpoch) { mutableStateOf(settings.isBlurEnabled) }
+            var isFloatingNavbar by remember(settingsEpoch, prefsEpoch) { mutableStateOf(settings.isFloatingNavbar) }
+            var isLiquidGlass by remember(settingsEpoch, prefsEpoch) { mutableStateOf(settings.isLiquidGlass) }
+            var isBlurEnabled by remember(settingsEpoch, prefsEpoch) { mutableStateOf(settings.isBlurEnabled) }
 
             fun persistState() {
                 AppSettings.save(
@@ -353,9 +388,34 @@ private fun MainScreen(
     // action, down to the refresh the pages do when they come to the front.
     BackHandler(enabled = selectedIndex != 0) { goToPage(0) }
 
+    // A tablet held sideways gets the side rail HyperOS's own tablet apps use; anything else keeps the bottom bar.
+    // Asks the screen, not this window, so the rail stays when a sub-page splits the window in half.
+    androidx.compose.ui.platform.LocalConfiguration.current // recompose on rotation
+    val screen = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+    val density = context.resources.displayMetrics.density
+    val useRail = screen.width() > screen.height() && minOf(screen.width(), screen.height()) / density >= 600
+    val railItems: @Composable () -> Unit = {
+        items.forEachIndexed { index, label ->
+            NavigationRailItem(
+                selected = selectedIndex == index,
+                onClick = { goToPage(index) },
+                icon = icons[index],
+                label = label,
+                // miuix's rail draws every item alike; dim the others the way the bottom bar does.
+                modifier = Modifier.alpha(if (selectedIndex == index) 1f else .5f),
+            )
+        }
+    }
+    val floatingRail = useRail && navBarMode != 0
+    Box(Modifier.fillMaxSize()) {
+    // Both rails sit over the pages rather than beside them, so a page's own background (About's)
+    // can run under them; every other page keeps clear of the rail with this much at its start.
+    val railPad = if (!useRail) 0.dp else if (floatingRail) 100.dp else 81.dp
+    Row(Modifier.fillMaxSize()) {
     Scaffold(
+        modifier = Modifier.weight(1f),
         bottomBar = {
-            BottomNavigationBar(
+            if (!useRail) BottomNavigationBar(
                 mode = navBarMode,
                 items = items,
                 icons = icons,
@@ -382,6 +442,7 @@ private fun MainScreen(
                 overscrollEffect = null,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
+                Box(Modifier.padding(start = if (page == 4) 0.dp else railPad)) {
                 when (page) {
                     0 -> HomePageView(
                         isBlurEnabled = isBlurEnabled,
@@ -419,6 +480,7 @@ private fun MainScreen(
                         isBlurEnabled = isBlurEnabled,
                         isCurrent = isAboutCurrent,
                         extraBottomPadding = navBarHeight,
+                        extraStartPadding = railPad,
                     )
                     5 -> ExperimentsPageView(
                         isBlurEnabled = isBlurEnabled,
@@ -427,8 +489,45 @@ private fun MainScreen(
                         extraBottomPadding = navBarHeight,
                     )
                 }
+                }
             }
         }
+    }
+    }
+    // miuix's NavigationRail scrolls its items from the top; this one centres them.
+    if (useRail && !floatingRail) Row(Modifier.fillMaxHeight()) {
+        Column(
+            Modifier.fillMaxHeight().width(80.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { railItems() }
+        VerticalDivider()
+    }
+    // The floating bar on a tablet: a pill on the left, centred top to bottom. Drawn over the
+    // page's backdrop, as the bottom bar is, so the glass has the page's surface behind it and
+    // not the window's empty edge, which the lens pulled in as a black rim.
+    if (floatingRail) Box(
+        Modifier.fillMaxHeight().padding(start = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val pill = RoundedCornerShape(36.dp)
+        if (navBarMode == 2) IosLiquidGlassNavigationBar(
+            vertical = true,
+            items = List(items.size) { i -> NavigationItem(items[i], icons[i]) },
+            selectedIndex = selectedIndex,
+            onItemClick = { goToPage(it) },
+            backdrop = backdrop,
+            isBlurActive = isBlurEnabled,
+        ) else Column(
+            Modifier
+                // The rail's items fill the width they are given.
+                .width(80.dp)
+                .shadow(1.dp, pill)
+                .background(MiuixTheme.colorScheme.surfaceContainer, pill)
+                .padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { railItems() }
+    }
     }
 }
 
@@ -448,7 +547,6 @@ private fun BottomNavigationBar(
                 List(items.size) { i -> NavigationItem(items[i], icons[i]) }
             }
             IosLiquidGlassNavigationBar(
-                modifier = Modifier.padding(horizontal = 12.dp),
                 items = navigationItems,
                 selectedIndex = selectedIndex,
                 onItemClick = onItemSelected,
@@ -461,10 +559,30 @@ private fun BottomNavigationBar(
             val floatingBarColor =
                 if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer
             val floatingBarShape = RoundedCornerShape(FloatingToolbarDefaults.CornerRadius)
+            // miuix sizes each item 48dp with 12dp between and 12dp inside the pill: six items need
+            // 372dp, the whole width of a 376dp phone (MIX Flip). Narrow the items until the pill
+            // keeps 16dp from each edge; the cut is only their transparent padding.
+            val screenDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+            val itemDp = ((screenDp - 32.dp - 24.dp - 12.dp * (items.size - 1)) / items.size)
+                .coerceIn(36.dp, 48.dp)
+            val itemModifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val w = itemDp.roundToPx().coerceAtMost(placeable.width)
+                layout(w, placeable.height) { placeable.place((w - placeable.width) / 2, 0) }
+            }
             val isDark = isInDarkTheme()
             val floatingHighlight = remember(isDark) {
                 if (isDark) Highlight.GlassStrokeMiddleDark else Highlight.GlassStrokeMiddleLight
             }
+            // As high as the liquid glass bar: 8dp over the system bar. miuix puts its own
+            // transparent inset under the 52dp pill, which sat it ~15dp higher on the MIX Flip,
+            // so the bar claims only the pill plus that gap and its inset runs off the bottom.
+            val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            Box(Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val h = (52.dp + 8.dp + systemBottom).roundToPx().coerceAtMost(placeable.height)
+                layout(placeable.width, h) { placeable.place(0, 0) }
+            }) {
             FloatingNavigationBar(
                 modifier = if (blurActive && backdrop != null) {
                     Modifier.textureBlur(
@@ -489,9 +607,11 @@ private fun BottomNavigationBar(
                         onClick = { onItemSelected(index) },
                         icon = icons[index],
                         label = label,
+                        modifier = itemModifier,
                         enabled = true
                     )
                 }
+            }
             }
         }
 

@@ -102,6 +102,10 @@ object MiniPlayerRuntime {
         it.optBoolean(MiniPlayerConfig.ENABLED) && it.optBoolean(MiniPlayerConfig.STATUS_AT_DATE)
     }
 
+    /** Whether the lock screen capsule is on, which takes the line beneath the pill away. */
+    @JvmStatic fun capsuleEnabled(context: Context): Boolean =
+        JSONObject(configJson(context)).optBoolean(MiniPlayerConfig.ENABLED)
+
     @JvmStatic fun applyConfig(context: Context, raw: String?) {
         MiniPlayerConfig.apply(prefs(context), raw)
         DateStatus.configChanged()
@@ -947,6 +951,85 @@ object MiniPlayerRuntime {
     /** The last effect whose empty recording was thrown away, for `op mini`. */
     @Volatile private var emptyEffect = "none"
 
+    /**
+     * A tablet has no shortcut row (like a MIX Fold), and may never build one: the keyguard
+     * coming up is the pill's cue there instead. Phones keep waiting for addShortcutViews.
+     */
+    // A tablet's stack ends at the indication area's top less 8dp (nsslLockYPosition), 127px over
+    // the pill against 74px under it; with the pill up the end moves down to even the two out, for
+    // the big cover (the user, 2026-12-07). Kept with the screen height it was worked out for.
+    private var indicationTop: WeakReference<Any>? = null
+    private var nativeIndicationTop = 0
+    private var indicationScreenH = 0
+    @Volatile private var wantedIndicationTop = -1
+    @Volatile private var wantedScreenH = 0
+
+    /** KeyguardBottomAreaInjector writes its indication top from these three: each is followed. */
+    @JvmStatic fun hookTabletStackEnd(cl: ClassLoader) {
+        val p = "com.android.keyguard.injector.KeyguardBottomAreaInjector"
+        for ((cls, method) in listOf("\$1" to "onConfigChanged",
+                "\$indicationAreaOnLayoutChangeListener\$1" to "onLayoutChange", "\$setView\$2\$1" to "run")) {
+            runCatching {
+                Xp.hookAll(Xp.findClass(p + cls, cl), method) { chain ->
+                    val result = chain.proceed()
+                    runCatching {
+                        val injector = Xp.getObjectField(chain.thisObject, "this\$0")
+                        val flow = Xp.getObjectField(injector, "_indicationAreaTop")
+                        nativeIndicationTop = Xp.callMethod(flow, "getValue") as Int
+                        indicationScreenH = (Xp.getObjectField(injector, "mIndicationArea") as? View)?.rootView?.height ?: 0
+                        indicationTop = WeakReference(flow)
+                        pushStackEnd()
+                    }.onFailure { Xp.w("MCMini: stack end: $it") }
+                    result
+                }
+            }.onFailure { Xp.w("MCMini: no tablet stack end at $cls: $it") }
+        }
+    }
+
+    internal fun wantStackEnd(top: Int, screenH: Int) {
+        if (top == wantedIndicationTop && screenH == wantedScreenH) return
+        wantedIndicationTop = top
+        wantedScreenH = screenH
+        Xp.log("MCMini: stack end wanted $top for screen $screenH (have $indicationScreenH)")
+        pushStackEnd()
+    }
+
+    private fun pushStackEnd() {
+        val flow = indicationTop?.get() ?: return
+        val wanted = wantedIndicationTop
+        // Only lower, and only in the orientation it was worked out for: a rotation recomputes it.
+        val top = if (wantedScreenH == indicationScreenH && wanted > nativeIndicationTop) wanted else nativeIndicationTop
+        if (Xp.callMethod(flow, "getValue") != top) {
+            Xp.callMethod(flow, "setValue", top)
+            Xp.log("MCMini: stack end at $top (native $nativeIndicationTop, screen $indicationScreenH)")
+        }
+    }
+
+    @JvmStatic fun onKeyguardAttached(clock: View) {
+        if (clock.resources.configuration.smallestScreenWidthDp >= 600) {
+            scheduleInstall(clock.rootView, null)
+        }
+    }
+
+    /**
+     * A tablet's stand-ins for the buttons: two GONE views in the empty keyguard_shortcut_container,
+     * read by the controller as both buttons switched off (the pill centred above the navigation
+     * bar), and faded with the bottom area as real buttons would be.
+     */
+    private fun tabletAnchors(root: View): Pair<View, View>? {
+        if (root.resources.configuration.smallestScreenWidthDp < 600) return null
+        fun find(name: String) = root.resources.getIdentifier(name, "id", "com.android.systemui")
+            .takeIf { it != 0 }?.let { root.findViewById<ViewGroup>(it) }
+        val parent = find("keyguard_shortcut_container") ?: find("keyguard_root_view") ?: return null
+        fun anchor(side: String): View = parent.findViewWithTag("hmc_tablet_$side")
+            ?: View(parent.context).also {
+                it.tag = "hmc_tablet_$side"
+                it.visibility = View.GONE
+                parent.addView(it, ViewGroup.LayoutParams(0, 0))
+            }
+        return anchor("left") to anchor("right")
+    }
+
     /** The shortcut row has just been built: the pill goes between its two buttons. */
     private fun scheduleInstall(root: View, shortcutController: Any?) {
         lastRoot = WeakReference(root)
@@ -967,7 +1050,8 @@ object MiniPlayerRuntime {
             synchronized(controllers) { controllers.remove(host) }
             return
         }
-        val (left, right) = resolveShortcuts(shortcutController) ?: findShortcuts(root) ?: return
+        val (left, right) = resolveShortcuts(shortcutController) ?: findShortcuts(root)
+            ?: tabletAnchors(root) ?: return
         if (left === right) return
         if (old != null && old.left === left && old.right === right) {
             old.controller.refresh()
@@ -13014,6 +13098,7 @@ private class MiniPlayerController(
         // their glass (2026-09-25, and #10/#17 after it). They stay wherever the row could be.
         discsWanted = enabled && !MiniPlayerScene.keyguardGoingAway && Main.keyguardLocked() && !Main.flipOuterScreen(context)
         rowWanted = keyguardOwned || discsWanted && LockIslands.releasedKeys().isNotEmpty()
+        if (left.tag == "hmc_tablet_left") tabletStackEnd(if (rowWanted) pillRest(smallKey != null) else null)
         // The control centre stands in for the lock screen's scene block, not for the row being
         // presentable at all. Tapped into the cover, the music is still the pill's choice - the
         // scene only borrows the card - so pulling the centre down put the pill up beside the
@@ -13244,6 +13329,18 @@ private class MiniPlayerController(
     /** The pill at rest: its size, and the centre of the row it is laid out in. */
     private class PillRest(val width: Int, val height: Int, val centerX: Float, val centerY: Float)
 
+    /** The stack's end as far over the pill as the pill is over the screen's edge. */
+    private fun tabletStackEnd(rest: PillRest?) {
+        val screenH = host.rootView.height
+        if (rest == null || screenH <= 0) return MiniPlayerRuntime.wantStackEnd(-1, 0)
+        val y = IntArray(2).also(host::getLocationOnScreen)[1] + rest.centerY
+        val below = screenH - (y + rest.height / 2f)
+        val res = host.resources
+        val padding = res.getIdentifier("miui_keyguard_all_in_one_nssl_lock_y_padding", "dimen", "com.android.systemui")
+            .takeIf { it != 0 }?.let(res::getDimensionPixelSize) ?: return
+        MiniPlayerRuntime.wantStackEnd((y - rest.height / 2f - below).roundToInt() + padding, screenH)
+    }
+
     /**
      * Where the pill rests with a small island beside it ([small]) or alone - the row's own
      * layout (position), asked for another row than the one showing: an island landing in the
@@ -13264,6 +13361,14 @@ private class MiniPlayerController(
         val requestedWidth = dp(config.getDouble(MiniPlayerConfig.WIDTH).toFloat())
         val height = (discDiameter() * rowStyleScale()).roundToInt()
         val centerY = rowCentreY(l, r, height)
+        // A tablet: as wide as the media card, like every notification there (the maintainer's
+        // call), whatever the style's width; centred, as the card is.
+        val card = Main.cardWidth()
+        if (left.tag == "hmc_tablet_left" && card in 1..host.width) {
+            val pillWidth = if (!small) card else MiniPlayerGeometry.pillBesideIslandPx(card, card,
+                height, dp(MiniPlayerGeometry.DISC_GAP_DP), dp(MiniPlayerGeometry.MIN_PILL_DP))
+            return compactRest(PillRest(pillWidth, height, host.width / 2f, centerY))
+        }
         if ((l == null || r == null) && config.optBoolean(MiniPlayerConfig.ADAPTIVE_WIDTH)) {
             widenedRest(l, r, small, height, centerY)?.let { return compactRest(it) }
         }

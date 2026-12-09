@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
 package com.os4.musiccover;
 
 import org.junit.Test;
@@ -140,6 +143,20 @@ public class CoverCardStyleTest {
             // The reading is a static on purpose - one card per screen - so a test that sets it
             // has to put it back for the others.
             CoverCardStyle.noteMediaCardRadius(0f);
+        }
+    }
+
+    @Test public void uprightTabletCoverIsNoWiderThanTheMediaCard() {
+        CoverCardStyle style = new CoverCardStyle(CoverCardStyle.CARD, 1f, 0.5f, 0.12f);
+        try {
+            CoverCardStyle.sTabletPortraitCard = 1767f;
+            CoverCardStyle.Rect tablet = style.place(2120f, 3000f, 2.625f, 300f, 2400f, 1f);
+            assertEquals(1767f, tablet.side, 0.5f);
+            assertEquals((2120f - tablet.side) / 2f, tablet.x, 0.5f);
+            // A phone ignores it.
+            assertEquals(400f - 2f * 16f, style.place(400f, 850f, 1f, 100f, 800f, 1f).side, 1f);
+        } finally {
+            CoverCardStyle.sTabletPortraitCard = 0f;
         }
     }
 }

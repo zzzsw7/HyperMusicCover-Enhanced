@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 zyl6932 (HyperMusicCover, https://github.com/zyl6932/HyperMusicCover)
+// Modifications Copyright (C) 2026 Lewewe (HyperMusicCover-Enhanced, https://github.com/Lewewe/HyperMusicCover-Enhanced)
+// Modifications Copyright (C) 2026 Leaf
+// Modifications Copyright (C) 2026 TakeKazeX
+// Modifications Copyright (C) 2026 dagu
+// Modifications Copyright (C) 2026 puhboo
 package com.os4.musiccover;
 
 import android.animation.ValueAnimator;
@@ -682,6 +689,15 @@ public class Main extends XposedModule {
      * sampled here, while the keyguard is actually up, and kept for the app to ask about later.
      */
     private static volatile int sCardL, sCardT, sCardW, sCardH;
+
+    /** Each orientation's last card width: on a tablet turned with the card put away, the held
+     *  rect is the other orientation's and is not measured again until the card comes back. */
+    private static volatile int sCardWLand, sCardWPort;
+
+    static int cardWidth() {
+        int w = sScreenW > sScreenH ? sCardWLand : sCardWPort;
+        return w > 0 ? w : sCardW;
+    }
     /** The reading waiting to be confirmed by holding still. See sampleCardRect(). */
     private static int sCardSampleL, sCardSampleT, sCardSampleW, sCardSampleH;
     private static long sCardSampleAt;
@@ -1108,6 +1124,7 @@ public class Main extends XposedModule {
         // The mini player hangs off the shortcut row, not the clock container.
         MiniPlayerRuntime.install(cl);
         MediaCardRuntime.install(cl);
+        TabletHiButton.install(cl);
         FlipRings.INSTANCE.install(cl);
         IslandAudioVisualizer.install(cl);
         IslandIphoneGestures.install(cl);
@@ -1136,12 +1153,14 @@ public class Main extends XposedModule {
                     + " - the clock squeeze cannot be driven on this build");
         }
 
+        MiniPlayerRuntime.hookTabletStackEnd(cl);
         try {
             Xp.hookAll(sContainerCls, "onAttachedToWindow", chain -> {
                 Object result = chain.proceed();
                 CoverMorphLayer.cancel();
                 sContainer = (View) chain.getThisObject();
                 captureScreenSize(sContainer);
+                MiniPlayerRuntime.onKeyguardAttached(sContainer);
                 // The clock container attach is the first reliably-fired event after both
                 // modules' onPackageLoaded, so arming the HyperLight counter-hook here - not
                 // from setGlassColor, which this build never calls on the all_in_one clock -
@@ -2167,6 +2186,9 @@ public class Main extends XposedModule {
                     + "\nwallpaperdim=" + sWallpaperDim
                     + "\nhideplayerbackground=" + (sHidePlayerBackground ? 1 : 0)
                     + "\ncoverontap=" + (sCoverOnTap ? 1 : 0)
+                    + "\nsplitlyrics=" + (SplitLyrics.sEnabled ? 1 : 0)
+                    + "\ntabletislandleft=" + (TabletIslandLeft.sEnabled ? 1 : 0)
+                    + "\ntablethibutton=" + (TabletHiButton.sEnabled ? 1 : 0)
                     + "\nhidefp=" + (sHideFp ? 1 : 0)
                     + "\nlockisland=" + (sLockIsland ? 1 : 0)
                     + "\nbatteryfill=" + (sBatteryFill ? 1 : 0)
@@ -2358,6 +2380,9 @@ public class Main extends XposedModule {
                         else if ("wallpaperdim".equals(k)) sWallpaperDim = Math.max(0, Math.min(80, Integer.parseInt(v)));
                         else if ("hideplayerbackground".equals(k)) sHidePlayerBackground = "1".equals(v);
                         else if ("coverontap".equals(k)) sCoverOnTap = "1".equals(v);
+                        else if ("splitlyrics".equals(k)) SplitLyrics.sEnabled = "1".equals(v);
+                        else if ("tabletislandleft".equals(k)) TabletIslandLeft.sEnabled = "1".equals(v);
+                        else if ("tablethibutton".equals(k)) TabletHiButton.sEnabled = "1".equals(v);
                         else if ("hidefp".equals(k)) sHideFp = "1".equals(v);
                         else if ("lockisland".equals(k)) sLockIsland = "1".equals(v);
                         else if ("batteryfill".equals(k)) sBatteryFill = "1".equals(v);
@@ -3139,6 +3164,16 @@ public class Main extends XposedModule {
                         CoverBackdrop.sync(true);
                         if (sCoverMode) CoverPush.pushArtAsync(true, false);
                         LockLyrics.refresh();
+                    } else if ("tablethibutton".equals(op)) {
+                        TabletHiButton.sEnabled = i.getBooleanExtra("on", false);
+                        saveState();
+                    } else if ("tabletislandleft".equals(op)) {
+                        TabletIslandLeft.sEnabled = i.getBooleanExtra("on", false);
+                        saveState();
+                    } else if ("splitlyrics".equals(op)) {
+                        SplitLyrics.sEnabled = i.getBooleanExtra("on", false);
+                        saveState();
+                        LockLyrics.refresh();
                     } else if ("coverontap".equals(op)) {
                         boolean resting = coverOnTapResting();
                         sCoverOnTap = i.getBooleanExtra("on", false);
@@ -3438,6 +3473,9 @@ public class Main extends XposedModule {
                         out.putInt("coverstyle", sCoverCardStyle.mode);
                         out.putBoolean("hideplayerbackground", sHidePlayerBackground);
                         out.putBoolean("coverontap", sCoverOnTap);
+                        out.putBoolean("splitlyrics", SplitLyrics.sEnabled);
+                        out.putBoolean("tabletislandleft", TabletIslandLeft.sEnabled);
+                        out.putBoolean("tablethibutton", TabletHiButton.sEnabled);
                         out.putInt("wallpaperdim", sWallpaperDim);
                         out.putFloat("covercardfill", sCoverCardStyle.fill);
                         out.putFloat("covercardpos", sCoverCardStyle.pos);
@@ -5934,7 +5972,7 @@ public class Main extends XposedModule {
         return false;
     }
 
-    private static String sysProp(String key) {
+    static String sysProp(String key) {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");
             Object s = sp.getMethod("get", String.class).invoke(null, key);
@@ -6489,7 +6527,9 @@ public class Main extends XposedModule {
         // made on the main thread at the moment the animation has to start.
         // Only while the cover is up: outside it, a track may have changed since the square last
         // had art, and it would fly the previous album.
-        Bitmap own = sCoverMode ? CoverCardLayer.currentArt() : null;
+        // Same track too: resting on the wallpaper (cover-on-tap) the square takes no new art, and
+        // opening after a skip flew the last album (2026-12-09).
+        Bitmap own = sCoverMode ? CoverCardLayer.currentArtOfTrack(sTrackKey) : null;
         // A copy, not the square's own: a tap back in mid-flight pushes the art again, and the
         // square recycles its previous bitmap 180ms into that crossfade - the one the copy was
         // flying, which then drew nothing until the morph had landed (~450ms of no cover).
@@ -8100,7 +8140,9 @@ public class Main extends XposedModule {
                     ClockCollapse.unzoomY(layer, mediaTop) - xy[1], aspect);
         }
         r = CoverCardLayer.foldTarget(layer, r, clockBottom, aspect);
-        return r == null ? null : CoverMorphMotion.cardBox(xy[0] + r.x,
+        // Side lyrics: the flight aims straight at where the card will rest, left of the middle.
+        float split = SplitLyrics.splitTarget() ? layer.getWidth() / 4f : 0f;
+        return r == null ? null : CoverMorphMotion.cardBox(xy[0] + r.x - split,
                 xy[1] + r.y, r.side, CoverCardLayer.renderedScale(layer),
                 aspect);
     }
@@ -9070,7 +9112,8 @@ public class Main extends XposedModule {
                 && LockLyrics.sEnabled && LockLyrics.hasLyrics() && !LockLyrics.playerChosen();
         boolean foldedLyrics = onKeyguard && LockLyrics.foldedArtwork();
         float exc = stepLyricArt(!fullScreenLyrics && !foldedLyrics
-                && (sMcArtInLyrics || LockLyrics.compactWithoutLyrics()) && sLyricUp);
+                && (sMcArtInLyrics || LockLyrics.compactWithoutLyrics()) && sLyricUp
+                && !SplitLyrics.split()); // beside the lyrics the big cover is the artwork
         // Slide both text lines into the thumbnail's freed space as the artwork leaves.
         // Full-screen lyrics always hide it, by the same spring: switched, the title jumped there.
         float hideP = fullScreenLyrics || foldedLyrics || sMcHideArt ? p * (1f - exc) : 0f;
@@ -9461,6 +9504,7 @@ public class Main extends XposedModule {
             return;
         }
         if (now - sCardSampleAt < CARD_SETTLE_MS) return;
+        if (sScreenW > sScreenH) sCardWLand = w; else CoverCardStyle.sTabletPortraitCard = sCardWPort = w;
         if (loc[0] == sCardL && loc[1] == sCardT && w == sCardW && h == sCardH) return;
         sCardL = loc[0];
         sCardT = loc[1];
@@ -9468,6 +9512,7 @@ public class Main extends XposedModule {
         sCardH = h;
         Xp.log(TAG + "media card at " + sCardL + "," + sCardT + " " + sCardW + "x" + sCardH);
         CoverCardLayer.refresh();
+        LockLyrics.cardMoved();
         saveStateSoon();
     }
 
@@ -9671,6 +9716,15 @@ public class Main extends XposedModule {
                     if (resting) CoverBackdrop.sync(true);
                     LockLyrics.setArtworkCompact(false);
                     // With lyrics the line above does nothing, and the blur still has to lift.
+                    LockLyrics.refresh();
+                } else if (sCoverMode && SplitLyrics.split()) {
+                    // Beside the cover the thumbnail's spot is the lyrics button: they close.
+                    openLyricsFromButton();
+                } else if (sCoverMode && LockLyrics.wantsAttached() && SplitLyrics.available()) {
+                    Xp.log(TAG + "thumbnail tapped: cover out beside the lyrics");
+                    SplitLyrics.side(true); // first, so the flight aims at the left half
+                    beginCompactArtworkMorph(true);
+                    refreshMediaCardForMorph();
                     LockLyrics.refresh();
                 } else if (sCoverMode && LockLyrics.wantsAttached()) {
                     beginCompactArtworkMorph(true);
@@ -11740,6 +11794,13 @@ public class Main extends XposedModule {
         // Only the big cover itself has to fold into the thumbnail; between the player and the
         // lyrics the thumbnail is already on the card, so there is nothing to morph.
         // The full-screen cover has no thumbnail to hold, so its lyrics go back to the cover.
+        if (SplitLyrics.available() && !fromPlayer && (!showing || SplitLyrics.split())) {
+            // Side lyrics: they open beside the cover, and close back to the cover alone.
+            if (!showing) SplitLyrics.side(true);
+            onTwoFingerTap(false);
+            applyMediaCard();
+            return;
+        }
         LockLyrics.setPlayerChosen(showing && coverMorphCardMode());
         onTwoFingerTap(!fromPlayer && !showing);
         applyMediaCard();
@@ -11974,6 +12035,12 @@ public class Main extends XposedModule {
                 FullCoverPop.play(false);
                 LockLyrics.setArtworkCompact(true);
             }
+        } else if (SplitLyrics.split()) {
+            Xp.log(TAG + "tap at y=" + y + ": side cover into the player, lyrics back");
+            beginCompactArtworkMorph(false);
+            SplitLyrics.side(false);
+            refreshMediaCardForMorph();
+            LockLyrics.refresh();
         } else if (LockLyrics.sEnabled && LockLyrics.hasDisplayContent() && !LockLyrics.wantsAttached()
                 && !LockLyrics.compactWithoutLyrics()) {
             // Lyrics there but hidden: into the player over the blurred artwork, not out of

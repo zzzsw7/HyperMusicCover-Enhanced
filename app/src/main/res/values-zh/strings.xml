@@ -56,6 +56,7 @@
     <string name="language_default">默认</string>
     <string name="language_zh_cn">简体中文</string>
     <string name="language_en">English</string>
+    <string name="language_vi">Tiếng Việt</string>
     <string name="export_settings">导出设置</string>
     <string name="export_settings_summary">将当前设置保存为 JSON 文件</string>
     <string name="import_settings">导入设置</string>
@@ -222,7 +223,7 @@
     <string name="mini_style">胶囊样式</string>
     <string name="mini_style_summary">多个胶囊如何共用一行</string>
     <string name="mini_coloros_full_size">全尺寸按钮</string>
-    <string name="mini_coloros_full_size_summary">手电筒和相机按钮由 80% 恢复为 100%，胶囊同样变高，并缩短长度以适应</string>
+    <string name="mini_coloros_full_size_summary" formatted="false">手电筒和相机按钮由 80% 恢复为 100%，胶囊同样变高，并缩短长度以适应</string>
     <string name="mini_style_coloros">ColorOS · 一次一个，滑动切换</string>
     <string name="mini_style_hyperos">HyperOS · 大胶囊旁带小胶囊</string>
     <string name="mini_widen">快捷方式关闭时加宽</string>
@@ -492,9 +493,12 @@
     <string name="mini_media_collapsed">播放音乐时不自动展开封面</string>
     <string name="mini_media_collapsed_summary">启用锁屏胶囊时，开始播放先显示音乐胶囊，点击或上滑后再展开，保留已选择的封面或歌词状态。</string>
     <string name="lyrics_depth_blur">非当前歌词模糊</string>
-    <string name="lyrics_depth_blur_summary">调整已唱过和即将唱到的歌词模糊，100% 为原始效果，0% 关闭模糊，正在演唱的歌词保持清晰。</string>
+    <string name="lyrics_depth_blur_summary" formatted="false">调整已唱过和即将唱到的歌词模糊，100% 为原始效果，0% 关闭模糊，正在演唱的歌词保持清晰。</string>
     <string name="tab_experiments">A/B</string>
     <string name="experiments_iphone">iPhone-ify</string>
+    <string name="experiments_upcoming">即将推出</string>
+    <string name="experiments_upcoming_none">目前没有正在测试的功能</string>
+    <string name="experiments_upcoming_summary">新的实验性功能会先在这里登场，稳定后再搬到各自的页面。iPhone-ify 的实验已经转正——在 功能 → 更多功能 里就能找到。</string>
     <string name="island_iphone_gestures">iPhone 风格胶囊手势</string>
     <string name="island_iphone_gestures_summary">与 iPhone 一致：长按展开胶囊，轻点打开对应应用。关闭后恢复 HyperOS 原有操作。</string>
     <string name="island_iphone_top">展开的胶囊贴近摄像头</string>
@@ -634,6 +638,17 @@
     <string name="flip_rear_dark">熄屏前等待</string>
     <string name="flip_rear_dark_summary">AOD 低亮度保持此时长后，外屏熄屏（5 秒至 60 分钟，0 表示从不）</string>
     <string name="flip_unsupported">仅支持小米 MIX Flip 和 MIX Flip 2</string>
+    <string name="tablet_title">平板专属</string>
+    <string name="tablet_summary">大屏锁屏</string>
+    <string name="tablet_unsupported">仅支持平板</string>
+    <string name="tablet_landscape_section">横屏</string>
+    <string name="tablet_split_lyrics">歌词与封面并排</string>
+    <string name="tablet_split_lyrics_summary">点歌词按钮，大封面滑到左边，右边显示歌词；点封面收回播放器</string>
+    <string name="tablet_hi_button">HyperImmersive 按钮</string>
+    <string name="tablet_hi_button_summary">媒体播放器右边的按钮换成 HyperImmersive 的，不管音乐 App 在那里放了什么。点它打开 StandBy——平板上它不会自己打开</string>
+    <string name="tablet_capsule_section">胶囊</string>
+    <string name="tablet_capsule_left">展开的胶囊靠左</string>
+    <string name="tablet_capsule_left_summary">平板的胶囊在左边时钟旁，展开后也就在那里、状态栏下方打开——不再跑到屏幕中间</string>
     <string name="setup_back">返回</string>
     <string name="setup_next">下一步</string>
     <string name="setup_checking">正在检查…</string>

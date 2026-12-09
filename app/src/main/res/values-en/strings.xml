@@ -57,6 +57,7 @@
     <string name="language_default">Default</string>
     <string name="language_zh_cn">简体中文</string>
     <string name="language_en">English</string>
+    <string name="language_vi">Tiếng Việt</string>
     <string name="export_settings">Export Settings</string>
     <string name="export_settings_summary">Save the current settings as a JSON file</string>
     <string name="import_settings">Import Settings</string>
@@ -259,7 +260,7 @@
     <string name="mini_style">Capsule style</string>
     <string name="mini_style_summary">How multiple capsules share the row</string>
     <string name="mini_coloros_full_size">Full-size buttons</string>
-    <string name="mini_coloros_full_size_summary">The torch and camera buttons at full size instead of 80%. The capsule matches their height and gets shorter to fit</string>
+    <string name="mini_coloros_full_size_summary" formatted="false">The torch and camera buttons at full size instead of 80%. The capsule matches their height and gets shorter to fit</string>
     <string name="mini_style_coloros">ColorOS · one at a time, swipe to switch</string>
     <string name="mini_style_hyperos">HyperOS · big capsule with a small one beside it</string>
     <string name="mini_widen">Widen when a shortcut is off</string>
@@ -490,9 +491,12 @@
     <string name="mini_media_collapsed">Keep music artwork collapsed</string>
     <string name="mini_media_collapsed_summary">With the lock screen capsule on, music starts as a capsule. Tap or swipe up to open it. The cover or lyrics view you picked stays the same.</string>
     <string name="lyrics_depth_blur">Inactive lyrics blur</string>
-    <string name="lyrics_depth_blur_summary">How much the lines before and after the current one are blurred. 100% keeps the original look, 0% turns the blur off. The line being sung is always sharp.</string>
+    <string name="lyrics_depth_blur_summary" formatted="false">How much the lines before and after the current one are blurred. 100% keeps the original look, 0% turns the blur off. The line being sung is always sharp.</string>
     <string name="tab_experiments">A/B</string>
     <string name="experiments_iphone">iPhone-ify</string>
+    <string name="experiments_upcoming">Coming soon</string>
+    <string name="experiments_upcoming_none">No experiments running right now</string>
+    <string name="experiments_upcoming_summary">New experimental features show up here first, before they settle into their own pages. The iPhone-ify experiments have graduated — find them in Features → Extras.</string>
     <string name="island_iphone_gestures">iPhone-style capsule gestures</string>
     <string name="island_iphone_gestures_summary">Just like iPhone, hold to expand the capsule and tap to open its app. Turn off to restore HyperOS gestures.</string>
     <string name="island_iphone_top">Expanded capsule at the camera</string>
@@ -633,6 +637,17 @@
     <string name="flip_rear_dark">Dark after</string>
     <string name="flip_rear_dark_summary">After this long at its AOD light, the outer screen goes dark (5 sec to 60 min, 0 is never)</string>
     <string name="flip_unsupported">Only on Xiaomi MIX Flip and MIX Flip 2</string>
+    <string name="tablet_title">Tablet exclusive</string>
+    <string name="tablet_summary">Lock screen on a big screen</string>
+    <string name="tablet_unsupported">Only on tablets</string>
+    <string name="tablet_landscape_section">Landscape</string>
+    <string name="tablet_split_lyrics">Lyrics beside the cover</string>
+    <string name="tablet_split_lyrics_summary">Tap the lyrics button and the big cover slides left to make room for the lyrics on the right. Tap the cover to fold it back into the player</string>
+    <string name="tablet_hi_button">HyperImmersive button</string>
+    <string name="tablet_hi_button_summary">The right-hand button on the media player becomes HyperImmersive\'s, whatever the music app puts there. Tap it to open StandBy — on a tablet it never opens by itself</string>
+    <string name="tablet_capsule_section">Capsule</string>
+    <string name="tablet_capsule_left">Expanded capsule on the left</string>
+    <string name="tablet_capsule_left_summary">A tablet keeps its capsule by the clock on the left, so the expanded capsule opens right there too, just under the status bar — not in the middle of the screen</string>
     <string name="setup_back">Back</string>
     <string name="setup_next">Next</string>
     <string name="setup_checking">Checking…</string>
