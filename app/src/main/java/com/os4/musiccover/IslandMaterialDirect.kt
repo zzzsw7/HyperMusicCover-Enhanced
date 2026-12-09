@@ -168,13 +168,9 @@ internal object IslandMaterialDirect {
         // 让岛的亮度跟系统通知条的 dim 渐变同一条曲线，而不是一步跳到清醒参数。
         // 只有"还在 AOD（屏幕没亮）"才算 AOD；亮屏后即使 aodActive 没来得及复位，
         // 也按唤醒插值走，免得一直停在 AOD 的暗参数上。
-        // 屏幕灭着才算 AOD；屏幕一亮，取"系统 doze 量"和"亮屏后 300ms 的时间衰减"里更小的那个，
-        // 所以即使 doze 回调没来，最多 300ms 也会回到清醒参数。
-        val doze = if (!Main.screenOn()) 1f
-        else minOf(
-            MiniPlayerScene.systemDozeAmount.coerceIn(0f, 1f),
-            MiniPlayerRuntime.aodWakeFractionNow(),
-        )
+        // 只用 SFG 的"材质"，明暗仍交给模块原来的 dim（AOD 的压暗、唤醒的渐亮都是它，
+        // 这是那条老路径，天生没有"恢复延迟"）：所以这里永远要清醒参数。
+        val doze = 0f
         val tuned = client.tuneGlassParams(
             null,
             HyperLightSoftGlassClient.Scene.LOCKSCREEN,

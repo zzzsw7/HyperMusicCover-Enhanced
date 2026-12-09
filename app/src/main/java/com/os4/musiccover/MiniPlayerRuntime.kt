@@ -922,31 +922,11 @@ object MiniPlayerRuntime {
      */
     fun aodEnded() {
         dimNote("aod ended, ${if (aodDimArgs == null) "not dim" else "dim"}")
-        if (aodDimArgs != null) {
-            aodDimHandler.removeCallbacks(aodDimSettle)
-            // 不等 settle 的那几百毫秒：先把 dim 停掉，再用 HyperLight 的参数把玻璃写回来。
-            // 不先清 aodDimArgs，material() 里会顺手又把 AOD 的暗参数盖上去。
-            aodDimArgs = null
-            aodDimLook = null
-            aodDimFlat = false
-        }
-        val cl = loader ?: return
-        startWakeGlassFade()
-        for (view in dressedViews.toList()) {
-            if (view.isAttachedToWindow) {
-                runCatching { material(view, cl) }
-            } else {
-                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        v.removeOnAttachStateChangeListener(this)
-                        if (aodDimArgs == null) runCatching { material(v as ImageView, cl) }
-                    }
-
-                    override fun onViewDetachedFromWindow(v: View) {}
-                })
-            }
-        }
-        dimNote("settle now on wake")
+        if (aodDimArgs == null) return
+        aodDimHandler.removeCallbacks(aodDimSettle)
+        // 明暗还是模块原来那条路：dim 的渐退由它自己的帧驱动，结算后 settleAodDim 会把每个
+        // View 按（HyperLight 的）清醒参数重穿一遍。SFG 只提供材质，不参与亮度过渡。
+        aodDimHandler.postDelayed(aodDimSettle, AOD_DIM_WAKE_MS)
     }
 
     /**
