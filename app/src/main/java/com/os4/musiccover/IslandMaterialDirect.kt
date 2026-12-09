@@ -121,6 +121,7 @@ internal object IslandMaterialDirect {
     @Volatile private var sfgStarted = false
     @Volatile private var sfgLastFetch = 0L
     @Volatile private var sfgNote = ""
+    @Volatile private var sfgLastApplied = 0L
 
     private fun sfgClient(context: Context): HyperLightSoftGlassClient? {
         if (sfgStarted) return sfgClient
@@ -174,11 +175,13 @@ internal object IslandMaterialDirect {
         )
         val blur = client.tuneGlassBlurRadius(36, 500)
         val background = client.tuneBackgroundBlurRadius(100)
-        if (HyperLightSoftGlassClient.shouldApplyGlass(view, tuned)) {
-            HyperLightSoftGlassClient.applySystemGlass(view, tuned, blur[0], blur[1], background)
-        } else {
-            // Same parameters as last time: it is already dressed, but the mark still matters.
-            HyperLightSoftGlassClient.markExternalManaged(view)
+        // 每次都重新下发：AOD 的 dim、亮屏的恢复都会改写这个 View 的材质，而参数哈希没变，
+        // 用 shouldApplyGlass 跳过的话就会停在被改写后的样子（亮屏后"回落成默认"就是这么来的）。
+        HyperLightSoftGlassClient.applySystemGlass(view, tuned, blur[0], blur[1], background)
+        val now2 = android.os.SystemClock.uptimeMillis()
+        if (now2 - sfgLastApplied >= 2000L) {
+            sfgLastApplied = now2
+            Xp.log("MCMini: sfg applied b34=" + tuned[34] + " doze=" + doze + " " + view.width + "x" + view.height)
         }
         true
     }.getOrDefault(false)

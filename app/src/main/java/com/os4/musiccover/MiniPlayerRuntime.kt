@@ -887,7 +887,9 @@ object MiniPlayerRuntime {
         var later = 0
         for (view in dressedViews.toList()) {
             if (view.isAttachedToWindow) {
-                if (!home) material(view, cl)
+                // 总是重 dress：HyperLight 的 doze 参数（dozeAmount=1 的暗参数）是我们自己写进去的，
+                // 退出 AOD 时"已经回到卡片材质"的假设不成立，不重设就会一直停在 AOD 的暗色上。
+                material(view, cl)
             } else {
                 // Out of its window now, dimmed while it was in: dressed again when it comes
                 // back, or it came back dark on a lit screen with nothing left to undo it.
