@@ -719,6 +719,7 @@ object MiniPlayerRuntime {
 
     /** 1 = AOD 的暗参数，0 = 清醒参数；退出 AOD 后由 [wakeGlassFade] 在几百毫秒里退回 0。 */
     @Volatile var aodWakeFraction = 0f
+    private var lastScreenLit = true
     private var wakeGlassFade: android.animation.ValueAnimator? = null
 
     /**
@@ -928,7 +929,30 @@ object MiniPlayerRuntime {
             aodDimFlat = false
         }
         val cl = loader ?: return
-        // 与系统通知条的 dim 同一条曲线：300ms 里把 doze 从 1 插值到 0，每帧重穿一次。
+        startWakeGlassFade()
+        for (view in dressedViews.toList()) {
+            if (view.isAttachedToWindow) {
+                runCatching { material(view, cl) }
+            } else {
+                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        v.removeOnAttachStateChangeListener(this)
+                        if (aodDimArgs == null) runCatching { material(v as ImageView, cl) }
+                    }
+
+                    override fun onViewDetachedFromWindow(v: View) {}
+                })
+            }
+        }
+        dimNote("settle now on wake")
+    }
+
+    /**
+     * 亮屏时把玻璃从 AOD 的参数渐变回清醒参数：300ms、与系统通知条的 dim 同一条曲线。
+     * 由 [aodEnded] 与 preDraw 的"屏幕刚亮"两条路触发，后者兜住 doze 状态没上报的情况。
+     */
+    @JvmStatic internal fun startWakeGlassFade() {
+        val cl = loader ?: return
         wakeGlassFade?.cancel()
         aodWakeFraction = 1f
         val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
@@ -951,21 +975,6 @@ object MiniPlayerRuntime {
         })
         wakeGlassFade = fade
         fade.start()
-        for (view in dressedViews.toList()) {
-            if (view.isAttachedToWindow) {
-                runCatching { material(view, cl) }
-            } else {
-                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        v.removeOnAttachStateChangeListener(this)
-                        if (aodDimArgs == null) runCatching { material(v as ImageView, cl) }
-                    }
-
-                    override fun onViewDetachedFromWindow(v: View) {}
-                })
-            }
-        }
-        dimNote("settle now on wake")
     }
 
     /** For `op mini`. */
@@ -2340,8 +2349,17 @@ private class MiniPlayerController(
     }
     /** The stack's content top the clock was last given room by (Main.roomForRows). */
     private var clockTopAsked = Float.NaN
+    /** 上一帧屏幕是不是亮的：用来在亮屏那一刻启动玻璃的渐回。 */
+    private var lastScreenLit = true
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener { android.os.Trace.beginSection("MC islandsPreDraw"); try {
+        // 屏幕刚亮：不等 doze 状态上报，先把玻璃往清醒参数渐变（AOD 的暗参数是我们写进去的）。
+        val lit = Main.screenOn()
+        if (lit && !lastScreenLit &&
+            (MiniPlayerScene.aodActive || MiniPlayerRuntime.aodWakeFraction > 0.02f)) {
+            MiniPlayerRuntime.startWakeGlassFade()
+        }
+        lastScreenLit = lit
         recheckIfDetached()
         holdKept()
         holdRows()

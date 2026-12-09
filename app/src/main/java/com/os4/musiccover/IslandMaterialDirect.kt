@@ -166,7 +166,9 @@ internal object IslandMaterialDirect {
         if (!snapshot.available || !snapshot.softGlassEnabled) return false
         // AOD 里是 1；退出 AOD 后由 MiniPlayerRuntime 用一个 300ms 的插值把它退回 0，
         // 让岛的亮度跟系统通知条的 dim 渐变同一条曲线，而不是一步跳到清醒参数。
-        val doze = if (MiniPlayerScene.aodActive) 1f
+        // 只有"还在 AOD（屏幕没亮）"才算 AOD；亮屏后即使 aodActive 没来得及复位，
+        // 也按唤醒插值走，免得一直停在 AOD 的暗参数上。
+        val doze = if (MiniPlayerScene.aodActive && !Main.screenOn()) 1f
         else MiniPlayerRuntime.aodWakeFraction.coerceIn(0f, 1f)
         val tuned = client.tuneGlassParams(
             null,
