@@ -2345,17 +2345,8 @@ private class MiniPlayerController(
     }
     /** The stack's content top the clock was last given room by (Main.roomForRows). */
     private var clockTopAsked = Float.NaN
-    /** 上一帧屏幕是不是亮的：用来在亮屏那一刻启动玻璃的渐回。 */
-    private var lastScreenLit = true
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener { android.os.Trace.beginSection("MC islandsPreDraw"); try {
-        // 屏幕刚亮：不等 doze 状态上报，先把玻璃往清醒参数渐变（AOD 的暗参数是我们写进去的）。
-        val lit = Main.screenOn()
-        if (lit && !lastScreenLit &&
-            (MiniPlayerScene.aodActive || MiniPlayerRuntime.aodWakeFraction > 0.02f)) {
-            MiniPlayerRuntime.startWakeGlassFade()
-        }
-        lastScreenLit = lit
         recheckIfDetached()
         holdKept()
         holdRows()
@@ -13700,7 +13691,7 @@ private const val DOZE_GONE = 0.05f
 private const val AOD_DIM_SETTLE_MS = 600L
 
 /** Awake with no colour run at all: back to the recipe after this long. */
-private const val AOD_DIM_WAKE_MS = 300L
+private const val AOD_DIM_WAKE_MS = 1500L
 
 /** A disc's frame against its diameter: room for the widest swelling and squeeze. */
 private const val DISC_FRAME = 1.6f
