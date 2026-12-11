@@ -31,6 +31,7 @@ object IslandIphoneGestures {
     private const val WINDOW = "miui.systemui.dynamicisland.window.DynamicIslandWindowView"
     private const val TOUCH = "miui.systemui.dynamicisland.touch.domain.interactor.DynamicIslandTouchInteractor"
     private const val BASE = "miui.systemui.dynamicisland.window.content.DynamicIslandBaseContentView"
+    private const val COORDINATOR = "miui.systemui.dynamicisland.event.DynamicIslandEventCoordinator"
     private const val UPDATER = "miui.systemui.dynamicisland.anim.ui.animator.IslandPropertyUpdater"
     private const val DELEGATE = "miui.systemui.dynamicisland.anim.DynamicIslandAnimationDelegate"
     private const val CAMERA_GAP_DP = 6f
@@ -89,10 +90,19 @@ object IslandIphoneGestures {
 
     @JvmStatic fun enabled(): Boolean = active
     @JvmStatic fun topEnabled(): Boolean = top
+    @Volatile private var wantTop = false
+    /** The saved switch, which is what is stored and shown even while the ColorOS style holds it off. */
+    @JvmStatic fun topWanted(): Boolean = wantTop
+    /** The player style moved: re-decide with the saved switch, doing nothing if the answer is the same. */
+    @JvmStatic fun styleChanged() = applyTop(wantTop, always = false)
     /** Read on every expansion, so a change applies from the next one without a restart. */
-    @JvmStatic fun configureTop(want: Boolean) {
-        // Never on a tablet: its island sits by the clock on the left, not at a camera.
-        val on = want && !Main.sysProp("ro.build.characteristics").contains("tablet")
+    @JvmStatic fun configureTop(want: Boolean) = applyTop(want, always = true)
+    private fun applyTop(want: Boolean, always: Boolean) {
+        wantTop = want
+        // Never on a tablet: its island sits by the clock on the left, not at a camera. Nor under the
+        // ColorOS 17 player style, whose island card has its own layout; the saved choice comes back with HyperOS.
+        val on = want && !Main.sysProp("ro.build.characteristics").contains("tablet") && !MediaCardRuntime.colorOs()
+        if (!always && top == on) return
         val changed = top != on
         top = on
         if (changed) MediaCardRuntime.islandThemeForced()
@@ -241,6 +251,7 @@ object IslandIphoneGestures {
                 result
             }
             installExpandedTop(loader)
+            installMiniWindowDrag(loader)
             installHold(loader)
             TabletIslandLeft.install(loader)
             Xp.log("Island gestures installed")
@@ -441,10 +452,17 @@ object IslandIphoneGestures {
                 if (owner != null && content != null) runCatching {
                     // HyperOS clamps to this maximum; only a music card at the camera passes it.
                     nativeMaxHeight.remove(owner)?.let { Xp.setObjectField(owner, "expandedViewMaxHeight", it) }
-                    if (content.javaClass.name != MEDIA_CARD) return@runCatching
-                    val native = nativeCardHeight(content)
-                    val width = args.getOrNull(0) as? Int ?: return@runCatching
-                    val height = if (liftedLayout(owner) != null) native + cardExtra(width) else native
+                    val lifted = liftedLayout(owner) != null
+                    val native: Int
+                    val height: Int
+                    if (content.javaClass.name == MEDIA_CARD) {
+                        native = nativeCardHeight(content)
+                        val width = args.getOrNull(0) as? Int ?: return@runCatching
+                        height = if (lifted) native + cardExtra(width) else native
+                    } else {
+                        native = args.getOrNull(1) as? Int ?: return@runCatching
+                        height = if (lifted) native + (grown[owner] ?: 0) else native
+                    }
                     args[1] = height
                     if (height != native) {
                         nativeMaxHeight[owner] = field(owner, "expandedViewMaxHeight") as Int
@@ -568,6 +586,25 @@ object IslandIphoneGestures {
             .applyCard(card, focusBlack && content.javaClass.name != MEDIA_CARD && liftedLayout(owner) != null)
     }
 
+    /**
+     * Pulling the card's bar down drags it out as a native-styled copy into a mini window, which
+     * drops the camera card's look mid-gesture. A card at the camera has no bar and no pull.
+     */
+    private fun installMiniWindowDrag(loader: ClassLoader) {
+        val base = runCatching { Xp.findClass(BASE, loader) }.getOrNull() ?: return
+        val coordinator = runCatching { Xp.findClass(COORDINATOR, loader) }.getOrNull() ?: return
+        if (!declares(base, "canExpandedViewSlide") || !declares(coordinator, "canExpandedViewTrack")) return
+        runCatching {
+            // Shows the bar; the pull itself is gated by canExpandedViewTrack.
+            Xp.hookAll(base, "canExpandedViewSlide") { chain ->
+                if ((chain.args.firstOrNull() as? View)?.let(::liftedLayout) != null) false else chain.proceed()
+            }
+            Xp.hookAll(coordinator, "canExpandedViewTrack") { chain ->
+                if ((chain.args.firstOrNull() as? View)?.let(::liftedLayout) != null) false else chain.proceed()
+            }
+        }.onFailure { Xp.w("Island mini window block unavailable: $it") }
+    }
+
     private fun blackenAllFocus() = focusThemes.keys.toList().forEach { owner ->
         (call(call(owner, "getCurrentIslandData"), "getView") as? View)?.let { blackenFocus(owner, it) }
     }
@@ -682,6 +719,11 @@ object IslandIphoneGestures {
         val texts = ArrayList<android.widget.TextView>()
         collectText(group, texts, 0)
         val layout = liftedLayout(owner)
+        if (content.javaClass.name != MEDIA_CARD) {
+            texts.forEach { unshift(it) }
+            growCard(owner, group, layout)
+            return
+        }
         if (layout == null) {
             texts.forEach { unshift(it) }
             return
@@ -709,14 +751,68 @@ object IslandIphoneGestures {
         }
     }
 
-    private fun collectText(group: android.view.ViewGroup, out: MutableList<android.widget.TextView>, depth: Int) {
+    private fun collectText(group: android.view.ViewGroup, out: MutableList<android.widget.TextView>, depth: Int,
+                            maxDepth: Int = 3) {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child.visibility != View.VISIBLE || child.width <= 0) continue
             if (child is android.widget.TextView && child !is android.widget.Button) out += child
-            else if (child is android.view.ViewGroup && depth < 3) collectText(child, out, depth + 1)
+            else if (child is android.view.ViewGroup && depth < maxDepth) collectText(child, out, depth + 1, maxDepth)
         }
     }
+
+    /** Extra height each non-music card at the camera takes, and how far its content moved down. */
+    private val grown = WeakHashMap<View, Int>()
+    private val lowered = WeakHashMap<View, Float>()
+
+    /**
+     * HyperOS's own templates (focus notifications such as InstallerX's) pack the title against
+     * the top and the buttons against the bottom, so at the camera there is no room to move text
+     * inside the card. The card grows instead: its content moves just below the lens, and the
+     * same inset is added at the bottom and both sides so all four edges keep one gap.
+     */
+    private fun growCard(owner: View, content: android.view.ViewGroup, layout: TopLayout?) {
+        var down = 0f
+        if (layout != null) {
+            val lensLeft = layout.lens.left - (owner.width - content.width) / 2f
+            val lensRight = lensLeft + layout.lens.width()
+            val lensBottom = layout.lens.bottom - layout.pillTop.toFloat()
+            val texts = ArrayList<android.widget.TextView>()
+            collectText(content, texts, 0, 8)
+            // The font's ascent already leaves air above the glyphs: no extra gap, the title sits
+            // right under the lens.
+            // Empty text (the call card lays a blank TextView over the whole card) draws nothing.
+            down = texts.filter { text ->
+                val left = viewLeft(text, content)
+                !text.text.isNullOrEmpty() && left < lensRight && left + text.width > lensLeft
+            }.maxOfOrNull { IslandGesturePolicy.cameraPadding(lensBottom, textBox(it, content).top, 0f) } ?: 0f
+        }
+        val extra = Math.round(2 * down)
+        // Content moves only once the card has the room: a card HyperOS did not resize would cut it.
+        val asked = askedHeight[owner]
+        val height = call(owner, "getExpandedViewHeight") as? Int
+        val room = asked != null && height != null && height - asked >= extra
+        lower(content, if (room) down else 0f)
+        if ((grown[owner] ?: 0) == extra) return
+        if (extra == 0) grown.remove(owner) else grown[owner] = extra
+        // Not from inside this layout pass: re-run HyperOS's sizing with what the island asked,
+        // then place the content again, as the content itself may not lay out anew.
+        main.post { runCatching {
+            Xp.callMethod(owner, "updateExpandedSize", askedWidth[owner] ?: return@runCatching,
+                asked ?: return@runCatching, call(owner, "getCurrentIslandData") ?: return@runCatching)
+            main.post { runCatching { placeText(owner, content) } }
+        }.onFailure { Xp.w("Island card grow failed: $it") } }
+    }
+
+    private fun lower(content: android.view.ViewGroup, down: Float) {
+        val old = lowered[content] ?: 0f
+        if (old == down) return
+        content.translationY = content.translationY - old + down
+        val side = Math.round(down) - Math.round(old)
+        content.setPadding(content.paddingLeft + side, content.paddingTop, content.paddingRight + side, content.paddingBottom)
+        if (down == 0f) lowered.remove(content) else lowered[content] = down
+    }
+
 
     private fun viewLeft(view: View, content: View): Float {
         var x = 0f
@@ -882,6 +978,16 @@ object IslandIphoneGestures {
 
     private val cardShapes = WeakHashMap<View, CardShape>()
 
+    /**
+     * Paused, the image shrinks inside the artwork's clip and needs its own corners. Checked each
+     * time rather than once: OS4.0.10.0 hands the image back its own outline and clip after the
+     * card is shaped, and the paused artwork came out square.
+     */
+    private fun roundImage(shape: CardShape) {
+        if (shape.image.outlineProvider !== shape.rounded) shape.image.outlineProvider = shape.rounded
+        if (!shape.image.clipToOutline) shape.image.clipToOutline = true
+    }
+
     private fun cardView(card: View, name: String): View? = card.findViewById(
         card.resources.getIdentifier(name, "id", card.context.packageName))
 
@@ -946,12 +1052,8 @@ object IslandIphoneGestures {
                     place(control, Box(box.width, box.height, bottom + box.top, box.start)) or changed
             }
             shape.radius = size * ART_RADIUS
-            if (shape.art.outlineProvider !== shape.rounded) {
-                shape.art.outlineProvider = shape.rounded
-                shape.image.outlineProvider = shape.rounded
-                // Paused it shrinks inside the artwork's clip, and needs its own corners.
-                shape.image.clipToOutline = true
-            }
+            roundImage(shape)
+            if (shape.art.outlineProvider !== shape.rounded) shape.art.outlineProvider = shape.rounded
         }
         // ConstraintLayout rereads its children only when it is itself asked to lay out again.
         if (changed) {
@@ -987,6 +1089,7 @@ object IslandIphoneGestures {
         var level = motion?.level?.invoke() ?: to
         fun apply() {
             val scale = 1f - (1f - PAUSED_SCALE) * level
+            if (scale < 1f) cardShapes.values.firstOrNull { it.image === image }?.let(::roundImage)
             image.scaleX = scale
             image.scaleY = scale
             if (level == 0f) image.clearColorFilter()

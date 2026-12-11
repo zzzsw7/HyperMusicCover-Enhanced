@@ -212,6 +212,7 @@
     <string name="update_cancel">Hủy</string>
     <string name="update_close">Đóng</string>
     <string name="update_failed">Không cập nhật được: %1$s</string>
+    <string name="github_rate_limited">Đã đạt giới hạn yêu cầu GitHub. Thử lại sau %1$s.</string>
     <string name="update_status_title">Cập nhật</string>
     <string name="update_saved_to_downloads">Không có ứng dụng mở được gói cài đặt nên tệp đã được lưu tại Download/%1$s. Hãy cài đặt bằng trình quản lý tệp.</string>
     <string name="update_no_installer">Thiết bị không có ứng dụng cài đặt APK. Hãy mở tệp trong trình quản lý tệp để cài đặt.</string>
@@ -386,6 +387,9 @@
     <string name="media_customization_summary">Kiểu ảnh bìa, nền và chuyển động cho trình phát trong bảng thông báo và viên nang mở rộng</string>
     <string name="media_scope_notification">Trình phát trên bảng thông báo và màn hình khóa</string>
     <string name="media_scope_island">Trình phát trong viên nang mở rộng</string>
+    <string name="media_player_style">Kiểu trình phát</string>
+    <string name="media_player_style_coloros">ColorOS 17</string>
+    <string name="media_player_style_hyperos">HyperOS</string>
     <string name="media_style_cover">Kiểu ảnh bìa</string>
     <string name="media_style_native">Mặc định</string>
     <string name="media_style_circle">Hình tròn</string>
@@ -538,6 +542,8 @@
     <string name="hyperrear_hook_ok">✓ Đã nạp hook vào ứng dụng màn hình sau</string>
     <string name="hyperrear_hook_scope">Ứng dụng màn hình sau chưa nằm trong phạm vi áp dụng của LSPosed.</string>
     <string name="hyperrear_hook_waiting">Ứng dụng màn hình sau chưa nạp HyperRear.</string>
+    <string name="hyperrear_hook_crashed">Ứng dụng màn hình sau liên tục bị lỗi khi chạy HyperRear nên thẻ gốc của Xiaomi đã quay lại. Gửi báo cáo để được sửa.</string>
+    <string name="hyperrear_hook_unknown_build">Phiên bản ứng dụng màn hình sau này chưa được hỗ trợ nên đang hiện thẻ gốc của Xiaomi. Gửi báo cáo để được bổ sung.</string>
     <string name="hyperrear_root_ok">✓ HMC-E đã có quyền root</string>
     <string name="hyperrear_root_missing">HyperRear vẫn chạy khi chưa có quyền root. Sau khi thiết lập, hãy tự khởi động lại ứng dụng màn hình sau.</string>
     <string name="hyperrear_setup_permissions_summary">Bật HyperRear trong LSPosed, chọn ứng dụng màn hình sau (Subscreen Center) trong phạm vi áp dụng, rồi quay lại và khởi động lại.</string>
@@ -586,6 +592,7 @@
     <string name="extension_needs_scope">Đã cài %1$s nhưng chưa thêm vào phạm vi áp dụng của LSPosed.</string>
     <string name="extension_status_ready">Sẵn sàng</string>
     <string name="extension_set_up">Thiết lập</string>
+    <string name="extension_report">Báo cáo</string>
     <string name="extension_settings">Cài đặt</string>
     <string name="mini_demo_hyperos">Chuyển giữa các viên nang</string>
     <string name="mini_demo_hyperos_summary">Chạm vào viên nang nhỏ hơn để chuyển giữa nhạc và thông báo.</string>
@@ -636,6 +643,8 @@
     <string name="tablet_landscape_section">Màn hình ngang</string>
     <string name="tablet_split_lyrics">Lời bài hát cạnh ảnh bìa</string>
     <string name="tablet_split_lyrics_summary">Chạm nút lời bài hát để ảnh bìa lớn trượt sang trái, nhường chỗ cho lời bên phải. Chạm vào ảnh bìa để thu lại vào trình phát.</string>
+    <string name="tablet_hi_button">Nút HyperImmersive</string>
+    <string name="tablet_hi_button_summary">Nút bên phải trên trình phát nhạc sẽ thành nút của HyperImmersive, dù ứng dụng nhạc đặt gì ở đó. Chạm vào để mở StandBy — trên máy tính bảng nó không tự mở.</string>
     <string name="tablet_capsule_section">Viên nang</string>
     <string name="tablet_capsule_left">Viên nang mở rộng bên trái</string>
     <string name="tablet_capsule_left_summary">Trên máy tính bảng, viên nang nằm cạnh đồng hồ bên trái, nên viên nang mở rộng cũng bung ra ngay đó, ngay dưới thanh trạng thái, thay vì ở giữa màn hình.</string>

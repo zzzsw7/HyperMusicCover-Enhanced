@@ -467,6 +467,8 @@ public class Main extends XposedModule {
      */
     static volatile boolean sHidePlayerBackground;
     static volatile boolean sCoverOnTap;
+    /** Set by a tap into the cover, read once by the next enterCoverMode. */
+    private static boolean sKeepPageOnEntry;
 
     /** Cover on tap: the player alone, at entry or folded back to, sits on the native wallpaper. */
     static boolean coverOnTapResting() {
@@ -1991,6 +1993,7 @@ public class Main extends XposedModule {
             // Its bounds are computed inside its own draw; see ClockCollapse.onGlyphDrawn().
             Xp.hookAll(timeView, "onDraw", chain -> {
                 View glyph = (View) chain.getThisObject();
+                ClockGlyphClip.beforeDraw(glyph);
                 ClockArtworkColor.apply(glyph, glassStyleFor(glyph) ? coverTint() : 0);
                 Object result = chain.proceed();
                 ClockCollapse.onGlyphDrawn((View) chain.getThisObject());
@@ -2234,7 +2237,7 @@ public class Main extends XposedModule {
                     + "\nlyricalive=" + LockLyrics.sAliveFx
                     + "\nlyricdepthblur=" + LockLyrics.sDepthBlur
                     + "\nislandiphonegestures=" + (IslandIphoneGestures.enabled() ? 1 : 0)
-                    + "\nislandiphonetop=" + (IslandIphoneGestures.topEnabled() ? 1 : 0)
+                    + "\nislandiphonetop=" + (IslandIphoneGestures.topWanted() ? 1 : 0)
                     + "\nislandiphoneradius=" + IslandIphoneGestures.radiusDp()
                     + "\nislandiphonefocusblack=" + (IslandIphoneGestures.focusBlack() ? 1 : 0)
                     + "\nspicylyrics=" + (LockLyrics.sSpicyLyricsEnabled ? 1 : 0)
@@ -2279,6 +2282,7 @@ public class Main extends XposedModule {
                     + "\ncardrect=" + sCardL + "," + sCardT + "," + sCardW + "," + sCardH
                     // Also a measurement: the first doze after a SystemUI start needs it.
                     + "\ncoverpose=" + ClockCollapse.coverRestPose()
+                    + "\ncompactpose=" + ClockCollapse.compactRestPose()
                     + "\n").getBytes());
             af.finishWrite(f);
         } catch (Throwable t) {
@@ -2464,6 +2468,7 @@ public class Main extends XposedModule {
                             }
                         }
                         else if ("coverpose".equals(k)) ClockCollapse.restoreCoverRestPose(v);
+                        else if ("compactpose".equals(k)) ClockCollapse.restoreCompactRestPose(v);
                     } catch (Throwable t) {
                         Xp.log(TAG + "setting unreadable, keeping the default: "
                                 + k + "=" + v + " (" + t + ")");
@@ -3554,7 +3559,7 @@ public class Main extends XposedModule {
                         out.putInt("lyricalive", LockLyrics.sAliveFx);
                         out.putInt("lyricdepthblur", LockLyrics.sDepthBlur);
                         out.putBoolean("islandiphonegestures", IslandIphoneGestures.enabled());
-                        out.putBoolean("islandiphonetop", IslandIphoneGestures.topEnabled());
+                        out.putBoolean("islandiphonetop", IslandIphoneGestures.topWanted());
                         out.putInt("islandiphoneradius", IslandIphoneGestures.radiusDp());
                         out.putBoolean("islandiphonefocusblack", IslandIphoneGestures.focusBlack());
                         out.putBoolean("spicylyrics", LockLyrics.sSpicyLyricsEnabled);
@@ -7445,8 +7450,12 @@ public class Main extends XposedModule {
     private static void enterCoverMode(boolean animate) {
         sCoverMode = true;
         TinyTemplate.sync();
+        // Cover on tap rests on the player alone, but a tap back in (the pill, the artwork) keeps the
+        // page the user chose: forced to the player, the big cover it opened on jumped away (2026-12-10).
+        boolean keepPage = sKeepPageOnEntry;
+        sKeepPageOnEntry = false;
         if (sCoverOnTap) {
-            LockLyrics.setPlayerChosen(true);
+            if (!keepPage) LockLyrics.setPlayerChosen(true);
             CanvasHostBridge.suspendForBackdrop();
             CoverBackdrop.sync(true);
         }
@@ -8157,6 +8166,16 @@ public class Main extends XposedModule {
 
     /** Arms the liquid-glass -> filled morph across the collapse. See applyGlassMorph(). */
     static void armGlassMorph() {
+        // updateGlassValue -> TimeView.setUnShade pushes glassData through setMiGlass even on a
+        // non-glass glyph. After glass -> Blend the OEM keeps the old glass colours and data,
+        // so the morph turned a Blend clock into frosted glass (report #20 on 4.0.10).
+        boolean glass = false;
+        for (View root : clockRoots()) glass |= glassGlyphs(root);
+        if (!glass) {
+            sGlassV0 = sGlassV1 = sAppliedGlassV = Float.NaN;
+            sGlassSettled = false;
+            return;
+        }
         sGlassV0 = 0f;
         sGlassV1 = sGlassEnd;
         sAppliedGlassV = Float.NaN;
@@ -9711,8 +9730,10 @@ public class Main extends XposedModule {
                 if (sCoverMode && LockLyrics.compactWithoutLyrics()) {
                     boolean resting = coverOnTapResting();
                     beginCompactArtworkMorph(true);
-                    FullCoverPop.play(true);
                     LockLyrics.setPlayerChosen(false);
+                    // The pop grows the sharp cover; with the lyrics coming up it showed for ~0.5s
+                    // before their frost took over, read as a flicker (report #19, 2026-12-10).
+                    if (!LockLyrics.wantsAttached()) FullCoverPop.play(true);
                     if (resting) CoverBackdrop.sync(true);
                     LockLyrics.setArtworkCompact(false);
                     // With lyrics the line above does nothing, and the blur still has to lift.
@@ -10440,6 +10461,7 @@ public class Main extends XposedModule {
             CoverMorphLayer.cancel();
         }
         sTapSuppressed = true;
+        sKeepPageOnEntry = false;
         Xp.log(TAG + why + ": leaving cover mode");
         MotionTrace.start("toggle-out");
         setCoverEnabled(false, true);
@@ -10467,6 +10489,7 @@ public class Main extends XposedModule {
         }
         sTapSuppressed = false;
         sTrackKey = "";
+        sKeepPageOnEntry = true;
         Xp.log(TAG + why + ": expanding into cover mode");
         MotionTrace.start("toggle-in");
         onMediaUpdate(true);
@@ -12427,7 +12450,13 @@ public class Main extends XposedModule {
                         ? sAodCoverGlass[0] + "," + sAodCoverGlass[1] + ","
                           + sAodCoverGlass[2] + " fill=" + sAodCoverGlass[3]
                         : "none")
-                + " guardHits=" + sMiGlassGuardHits);
+                + " guardHits=" + sMiGlassGuardHits
+                // Which page the doze starts from: the compact/blurred case reads differently.
+                + " page blurredCompact=" + CoverBackdrop.blurredCompactPlayer()
+                + " player=" + LockLyrics.playerPage() + " attached=" + LockLyrics.wantsAttached()
+                + " userCompact=" + LockLyrics.userWantsCompactArtwork()
+                + " compactpose=" + ClockCollapse.compactRestPose()
+                + " coverpose=" + ClockCollapse.coverRestPose());
         // The clock's own state, because the whole setting is about where it is drawn: phase,
         // the pose being held, and the two the AOD recorded for the wake to start from.
         sb.append(" | ").append(ClockCollapse.describe());

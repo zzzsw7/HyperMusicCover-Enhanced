@@ -8,6 +8,7 @@
     <a href="https://github.com/Lewewe/HyperMusicCover-Enhanced/releases"><img alt="Download" src="https://img.shields.io/github/v/release/Lewewe/HyperMusicCover-Enhanced?style=flat-square&amp;label=Download&amp;color=f38caf" /></a>
     <a href="https://t.me/HyperMusicCoverEnhanced"><img alt="Official Telegram group" src="https://img.shields.io/badge/Telegram-Official_group-26A5E4?style=flat-square&amp;logo=telegram" /></a>
     <a href="https://t.me/HyperMusicCoverEnhancedChannel"><img alt="Official Telegram channel" src="https://img.shields.io/badge/Telegram-Official_channel-26A5E4?style=flat-square&amp;logo=telegram" /></a>
+    <a href="https://www.coolapk.com/u/44820168"><img alt="CoolApk profile" src="https://img.shields.io/badge/CoolApk-Profile-11B86A?style=flat-square" /></a>
     <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-ffaaa3?style=flat-square" /></a>
     <a href="https://github.com/Lewewe/HyperMusicCover-Enhanced">
     <img src="https://img.shields.io/github/stars/Lewewe/HyperMusicCover-Enhanced?style=for-the-badge&logo=github&label=Star&color=yellow" alt="Star on GitHub">
@@ -16,6 +17,20 @@
 </div>
 
 Based on a fork of [HyperMusicCover](https://github.com/zyl6932/HyperMusicCover).
+
+<!-- www keeps GIF links from being expanded into video players by GitHub. -->
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="https://www.github.com/user-attachments/assets/a595fdb1-d2a8-4577-b8fd-6eb45711801b"><img src="docs/images/previews/outer-screen.gif" width="280" height="320" alt="MIX Flip's Outer Screen" /></a></td>
+    <td width="33%" align="center"><a href="https://www.github.com/user-attachments/assets/c54c8275-3e30-4203-89ef-ac75da1efc3e"><img src="docs/images/previews/tablet.gif" width="280" height="320" alt="Tablet" /></a></td>
+    <td width="33%" align="center"><a href="https://www.github.com/user-attachments/assets/61fa2b9f-2046-419b-a061-1031b7704415"><img src="docs/images/previews/main-screen.gif" width="280" height="320" alt="Main screen" /></a></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>MIX Flip's Outer Screen</strong></td>
+    <td align="center"><strong>Tablet</strong></td>
+    <td align="center"><strong>Main screen</strong></td>
+  </tr>
+</table>
 
 ## Features
 
@@ -28,9 +43,11 @@ Based on a fork of [HyperMusicCover](https://github.com/zyl6932/HyperMusicCover)
 | (・ω・) **Kaomoji companion** | If you need a companion for instrumental music, this is a great choice—it’ll bounce to the beat and follow you around, even with the big cover art. |
 | 📊 **Audio-reactive visualizer** *(beta)* | Inspired by iOS Dynamic Island, the Visualizer lets you see the true beat of the music, with options to customize where it appears and its colors to enhance the experience |
 | 📱 **iPhone-ify** *(A/B)* | Make the Xiaomi HyperIsland look as much like iOS Dynamic Island as possible — display it around the camera to optimize screen real estate |
-| 🎛️ **Player styling** | Artwork shape, backgrounds, materials, colors and scrolling titles |
+| 🎛️ **Player styling** | Artwork shape, backgrounds, materials, colors and scrolling titles, plus a ColorOS 17 style for the lock screen card and the expanded island |
 | 🔔 **Notifications & AOD** | Plays well with the notification stack, HyperOS and ColorOS-style capsules, and the always-on display |
 | 📲 **Foldables** | Supports the Xiaomi MIX Flip series, featuring an improved outer display for an enhanced experience |
+| 📟 **Tablets** | Lyrics beside the big cover in landscape, a lock screen capsule in either orientation, and a layout made for the big screen |
+| 🫧 **Make the app yours** | Monet themes, a floating navigation bar and Liquid Glass, with a side rail and pages that open beside each other on landscape tablets |
 | ⬆️ **One-tap updates** | An update card lets you update directly — if you have root access, it will automatically restart the scopes for you |
 
 Every change is in the [release notes](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases). This page tracks `main`, so a feature listed here may only land in the next release.
@@ -44,7 +61,7 @@ They offer you experiences that the original module would struggle to provide—
 | | |
 | --- | --- |
 | <img src="docs/images/extensions/hypercanvas.png" alt="" width="24" height="24" align="center" /> **[HyperCanvas](https://github.com/Lewewe/HyperCanvas)** | Spotify Canvas on your lock screen |
-| <img src="docs/images/extensions/hyperimmersive.png" alt="" width="24" height="24" align="center" /> **[HyperImmersive](https://github.com/Lewewe/HyperImmersive)** *(alpha)* | A Stand By-style screen lets you see the music you're playing, and widgets while you're charging and have your phone lying horizontally |
+| <img src="docs/images/extensions/hyperimmersive.png" alt="" width="24" height="24" align="center" /> **[HyperImmersive](https://github.com/Lewewe/HyperImmersive)** *(alpha)* | A Stand By-style screen lets you see the music you're playing, and widgets while you're charging and have your phone lying horizontally. On a tablet, open it from the lock screen's media card |
 | <img src="docs/images/extensions/hyperrear.png" alt="" width="24" height="24" align="center" /> **[HyperRear](https://github.com/Lewewe/HyperRear)** *(beta)* | Xiaomi 17 Pro and 18 Pro series rear screen: A major redesign of the rear-screen music player, delivering the best features developers could hope for, with lyrics and a visualizer powered by HMC-E |
 | <img src="docs/images/extensions/hyperocean.png" alt="" width="24" height="24" align="center" /> **HyperOcean** *(coming soon)* | An OriginOS-style lock screen allows you to experience OriginOS directly on HyperOS in a smooth and consistent way |
 
@@ -56,11 +73,16 @@ They offer you experiences that the original module would struggle to provide—
 2. Enable the module in LSPosed with its recommended scopes, then restart the scopes.
 3. Open the app to set it up.
 
+> [!IMPORTANT]
+> Starting with 1.1.8, HMC-E uses `top.yzc26623.HMCEnhanced` only. If you still use `com.yzc26623.HyperMusicCoverEnhanced`, update to [1.1.7](https://github.com/Lewewe/HyperMusicCover-Enhanced/releases/tag/v1.1.7) first, then tap **Ready to migrate** on the home page. With root access, it installs the new package and transfers your settings.
+
 To add an extension, open the **Extensions** tab, select the extension you want, tap **Download**, and follow the steps it shows.
+
+The app is available in English, 简体中文 and Tiếng Việt.
 
 ## Feedback
 
-Most testing happens on a Xiaomi 17 Pro and a Xiaomi MIX Flip, so other phones may turn up things we haven't seen. News goes out on the [Telegram channel](https://t.me/HyperMusicCoverEnhancedChannel). For questions, there's the [Telegram group](https://t.me/HyperMusicCoverEnhanced). To report a bug, click the “Export Logs” button to send them directly to the developer, or [open an issue](https://github.com/Lewewe/HyperMusicCover-Enhanced/issues) and include your device, HyperOS version, module version and music app.
+Testing covers a Xiaomi 17 Pro, a Xiaomi MIX Flip and a tablet running HyperOS 4, so other devices may turn up things we haven't seen. News goes out on the [Telegram channel](https://t.me/HyperMusicCoverEnhancedChannel). For questions, there's the [Telegram group](https://t.me/HyperMusicCoverEnhanced). To report a bug, click the “Export Logs” button to send device details, settings, extension traces and saved app crashes directly to the developer; each report gets a number. You can also [open an issue](https://github.com/Lewewe/HyperMusicCover-Enhanced/issues) and include your device, HyperOS version, module version and music app.
 
 ## Build
 
@@ -76,6 +98,7 @@ You'll need Android SDK 37, sign the app and extensions with the same key (`keys
 
 - [Lewewe](https://github.com/Lewewe): fork development
 - [puhboo](https://github.com/puhboo): lyrics and HyperCanvas renderer contributions
+- [tuankietcom3130-lgtm](https://github.com/tuankietcom3130-lgtm): Vietnamese translation
 - [zyl6932](https://github.com/zyl6932/HyperMusicCover): original HyperMusicCover
 - [juren233 / HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced): player styling foundation ([details](docs/media-card-customization.md))
 - [miuix](https://github.com/compose-miuix-ui/miuix) and the other libraries listed in the app's Credits page
