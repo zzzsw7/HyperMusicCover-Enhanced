@@ -173,8 +173,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.upstream.outputs.tag }}
           CODE: ${{ steps.build.outputs.code }}
+          FORCE_TOKEN: ${{ steps.force.outputs.token }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          # 强制发版时不能复用上游 tag 名（同名 release 已存在），加 -r<epoch分钟> 后缀。
+          REL_TAG="$TAG"
+          if [ -n "$FORCE_TOKEN" ]; then
+            REL_TAG="${TAG}-r$(( $(date +%s) / 60 ))"
+            echo "force-release：改用 tag $REL_TAG"
+          fi
+          if gh release view "$REL_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
           {
             echo "Built by this fork from upstream $TAG."
             echo
@@ -182,9 +189,9 @@ jobs:
             echo
             cat upstream-notes.md
           } > notes.md
-          gh release create "$TAG" \
+          gh release create "$REL_TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" \
+            --title "$REL_TAG" \
             --notes-file notes.md \
             "out/HMCEnhanced-$TAG.apk"
 
