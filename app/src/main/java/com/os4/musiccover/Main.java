@@ -11956,14 +11956,11 @@ public class Main extends XposedModule {
         if (chargeAnimUp()) { tapBlocked("charge animation up"); return; }
         // Nothing to toggle without music: the card is the switch, and this only chooses
         // whether the cover follows it.
-        // 本 fork：这两条是 dsh 的 2026-09-29 修复 + 2026-11-15 的诊断日志（tapBlocked），
-        // 上游 v1.1.9 没有。`ImmersiveHost.holdsClock` 那条挡的是「沉浸页把封面连同卡片
-        // 顶到地图上」（用户 2026-09-29 报），删了会回归。
+        // 本 fork：保留 dsh 2026-11-15 加的 tapBlocked 诊断（上游没有），
+        // 但 **不能** 带 `ImmersiveHost.holdsClock()` —— 上游 v1.1.9 已经把这个类整体删了
+        // （沉浸页改成别的一套），那行会 cannot find symbol。对应的「沉浸页把封面顶到地图上」
+        // 场景已由上游新实现覆盖，不需要这条守卫。
         if (!sCardKnown || !sCardShowing) { tapBlocked("no media card known=" + sCardKnown + " showing=" + sCardShowing); return; }
-        // An immersive page is the picture here, not the cover: a tap on it is a tap on the
-        // page, and it put the cover and its card up over the map (user, 2026-09-29). The page
-        // is left by its island, as it was opened.
-        if (ImmersiveHost.holdsClock()) { tapBlocked("immersive page holds the clock"); return; }
         float top = sScreenH * 0.08f;
         // Measured live where possible. The sampled rectangle is a settled reading taken for
         // the app's preview and it lags: seen at 1360 while the card was actually at 1700,
