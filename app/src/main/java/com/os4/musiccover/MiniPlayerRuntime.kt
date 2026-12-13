@@ -1841,9 +1841,6 @@ object MiniPlayerRuntime {
     @JvmStatic fun musicIslandHomeOnScreen(): FloatArray? =
         live().firstNotNullOfOrNull { it.musicIslandHomeOnScreen() }
 
-    /** A notification's row in the stack, for ImmersiveHost: the open page's turn arrow is in it. */
-    @JvmStatic fun rowOf(key: String): View? = live().firstNotNullOfOrNull { it.rowOf(key) }
-
     /**
      * A tap from the mini player into the cover or lyrics: the pill becomes the card that the
      * scene keeps. False when the mini player is not what is showing, and the OEM card's own
@@ -3985,7 +3982,7 @@ private class MiniPlayerController(
 
     /** The clock going into the cover or out of it: the row is put away or brought back by that, not by its islands. */
     private fun coverMoving(): Boolean = Main.coverSceneActive() && ClockCollapse.phase().let {
-        // The cover's clock only: 高德's map moves the same clock and puts nothing away.
+        // The cover's clock only: Canvas moves the same clock and puts nothing away.
         it == ClockCollapse.Phase.ENTER || it == ClockCollapse.Phase.EXIT
     }
 
@@ -7702,9 +7699,6 @@ private class MiniPlayerController(
             it.getLocationOnScreen(xy)
             xy[1] + if (pinned?.get() === it) pinnedDy else 0f
         }
-        // A page up behind the lock screen (高德's map, a countdown) goes: the list opens on the
-        // plain lock screen, the page's notification one of its cards (the user, 2026-09-30).
-        LockIslands.closeSceneForList()
         // Out as their cards already: in the list as they are, and home with the rest when it
         // folds - into no place of the row's, fading with the list as the placeless ones do.
         val out = LockIslands.releasedKeys().filter {
@@ -10517,9 +10511,6 @@ private class MiniPlayerController(
 
     /** A notification's row in the stack, by its key. */
     private fun rowFor(key: String): View? = findRow(key)?.first
-
-    /** [rowFor], for MiniPlayerRuntime.rowOf. */
-    fun rowOf(key: String): View? = rowFor(key)
 
     /** [notificationStack], for MiniPlayerRuntime.stackForProbe. */
     fun stackForProbe(): ViewGroup? = notificationStack()

@@ -20,7 +20,7 @@ fun signingValue(key: String, env: String): String? =
 
 val releaseStorePath = signingValue("storeFile", "SIGNING_STORE_FILE")
 val legacyPackage = providers.gradleProperty("mcLegacy").orNull?.toBooleanStrict() ?: false
-val appVersionName = providers.gradleProperty("mcVersionName").orNull ?: "1.1.8"
+val appVersionName = providers.gradleProperty("mcVersionName").orNull ?: "1.1.9"
 val versionParts = appVersionName.substringBefore('-').split('.').map(String::toInt)
 require(versionParts.size == 3) { "mcVersionName must be a dotted triple: $appVersionName" }
 require(!legacyPackage || versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2] <= 10107) {
@@ -48,7 +48,7 @@ android {
         minSdk = 35
         targetSdk = 37
         // Build properties can override the release version for local test builds.
-        versionCode = (findProperty("mcVersionCode") as String?)?.toInt() ?: 10108000
+        versionCode = (findProperty("mcVersionCode") as String?)?.toInt() ?: 10109000
         versionName = appVersionName +
                 ((findProperty("mcVersionSuffix") as String?) ?: "")
     }
@@ -72,8 +72,10 @@ android {
             // megabytes of generated icon code that this app uses a handful of. Without R8 the
             // APK is ~47MB; the module's own code is a rounding error either way.
             // proguard-rules.pro keeps the hook classes, which nothing on the classpath calls.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // -PmcFast skips R8 for on-phone test builds: same key and package, a bigger APK.
+            val fast = findProperty("mcFast") == "true"
+            isMinifyEnabled = !fast
+            isShrinkResources = !fast
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

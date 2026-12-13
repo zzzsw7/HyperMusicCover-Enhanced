@@ -35,3 +35,8 @@ local.properties
 
 # Wrangler writes the Cloudflare account id and name here; never commit it.
 .wrangler/
+
+# Poster fonts are downloaded, not committed (see tools/poster/README.md).
+/tools/poster/fonts/*.ttf
+/tools/poster/github/src/
+/tools/poster/github/out/

@@ -38,6 +38,7 @@ internal open class ExtensionRelease(val PACKAGE: String, private val name: Stri
     }
 
     suspend fun latest(context: android.content.Context): Release = withContext(Dispatchers.IO) {
+        // 本 fork：用 $repo，HyperRearRelease 才能指向 zzzsw7/HyperRear（其余两个仍是 Lewewe/*）。
         GithubRateLimit.request(context, "https://api.github.com/repos/$repo/releases?per_page=20") { connection ->
             check(connection.responseCode == 200) { "GitHub HTTP ${connection.responseCode}" }
             val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
