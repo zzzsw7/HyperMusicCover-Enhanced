@@ -112,18 +112,20 @@ jobs:
             git add -A .github/workflows
             git commit --amend --no-edit
           fi
-          if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/${GITHUB_REF_NAME}")" ]; then
-            # 令牌是一次性的：清空后必须**提交**再推回，否则推出去的仍是旧内容
+          # 令牌是一次性的：清空后必须**提交**再推回，否则推出去的仍是旧内容
           # （2026-12-11 踩过：只做了 git add、没 commit，5 个仓库的令牌一直留在仓库里，
           #   下一轮 cron 会再强制发一版）。
+          # ⚠️ 清空与 push 必须放在「有没有真的合并」的判断之外：强制发版时上游 tag 早就
+          # 合过了、HEAD 和 origin 相同，若放在原 if 里，令牌永远不会被清掉
+          # （2026-12-15 踩过：HYPER_ISLAND 的 ci/FORCE_RELEASE 一直留着 30 字节）。
           # `-s` = 文件存在且非空，避免空文件也占一个提交。
           if [ -s ci/FORCE_RELEASE ]; then
             : > ci/FORCE_RELEASE
             git add ci/FORCE_RELEASE
             git commit -m "ci: clear the force-release token [skip ci]"
           fi
+          # 没有新提交时 push 只会报 Everything up-to-date，无副作用。
           git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
 
       - uses: actions/setup-java@v4
         if: steps.upstream.outputs.skip == '0'
